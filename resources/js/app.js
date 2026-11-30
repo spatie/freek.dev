@@ -18,3 +18,12 @@ for (const frame of document.querySelectorAll('[data-newsletter-content]')) {
   frame.addEventListener('load', resizeContent);
   resizeContent();
 }
+
+for (const template of document.querySelectorAll('[data-lazy-content]')) {
+  const observer = new IntersectionObserver((entries) => {
+    if (!entries.some((entry) => entry.isIntersecting)) return;
+    template.replaceWith(template.content.cloneNode(true));
+    observer.disconnect();
+  }, { rootMargin: '500px' });
+  observer.observe(template.parentElement);
+}

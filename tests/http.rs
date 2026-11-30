@@ -507,6 +507,170 @@ async fn newsletter_landing_uses_latest_campaign_and_retains_confirmation_urls()
 }
 
 #[tokio::test]
+async fn profile_pages_keep_release_catalog_and_group_talks_by_latest_presentation() {
+    use freek_dev::models::{Talk, Video};
+
+    let app = app().await;
+    app.get("/music")
+        .await
+        .assert_ok()
+        .assert_see("Beach Architecture")
+        .assert_see("Silve")
+        .assert_see_html("/uploads/media/music/even.jpg")
+        .assert_see_html("https://open.spotify.com/album/6pJRmFAhWvUjgUvRHYdbym");
+    app.scope(async || {
+        let connection = laravel::db::default_connection()?;
+        connection
+            .schema()
+            .create("talks", |table| {
+                table.id();
+                table.string("title");
+                table.string("location");
+                table.timestamp("presented_at");
+                table.string("video_link").nullable();
+                table.string("slides_link").nullable();
+                table.string("joindin_link").nullable();
+                table.timestamps();
+            })
+            .await?;
+        connection
+            .schema()
+            .create("videos", |table| {
+                table.id();
+                table.string("title");
+                table.text("text");
+                table.string("embed");
+                table.text("html").nullable();
+                table.timestamps();
+            })
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.get("/speaking")
+        .await
+        .assert_ok()
+        .assert_see("All talks");
+    app.scope(async || {
+        for (id, title, location, date) in [
+            (1_i64, "Recurring talk", "Antwerp", "2026-02-11T12:00:00Z"),
+            (2, "Other talk", "Ghent", "2026-02-22T12:00:00Z"),
+            (3, "Recurring talk", "Brussels", "2026-03-01T12:00:00Z"),
+        ] {
+            create!(Talk {id, title, location, presented_at: date.parse::<laravel::time::Timestamp>()?, slides_link: "https://slides.example.test/talk"}).await?;
+        }
+        create!(Video {
+            title: "Synthetic video", text: "Fixture description", html: "<p>Recorded fixture description</p>",
+            embed: "<iframe width=\"560\" height=\"315\" title=\"Fixture video\" src=\"https://video.example.test/embed\"></iframe>",
+        }).await?;
+        Ok::<_, laravel::Error>(())
+    }).await.unwrap();
+    let response = app.get("/speaking").await;
+    response
+        .assert_ok()
+        .assert_see("Synthetic video")
+        .assert_see("Recorded fixture description")
+        .assert_see("Mar 1st 2026")
+        .assert_see("Feb 11th 2026")
+        .assert_see("Feb 22nd 2026")
+        .assert_see_html("data-lazy-content")
+        .assert_dont_see_html("width=\"560\" height=\"315\"");
+    let text = response.text();
+    assert_eq!(text.matches("Recurring talk").count(), 1);
+    assert!(text.find("Brussels").unwrap() < text.find("Antwerp").unwrap());
+    assert!(text.find("Antwerp").unwrap() < text.find("Other talk").unwrap());
+}
+
+#[tokio::test]
+async fn uses_keeps_fixed_post_canonical_and_post_navigation_excludes_private_neighbors() {
+    let app = app().await;
+    app.get("/uses")
+        .await
+        .assert_ok()
+        .assert_see("The uses post doesn't exist in this environment.");
+    app.scope(async || {
+        create!(Post {
+            id: 3006_i64,
+            title: "My synthetic setup",
+            slug: "fixture-setup",
+            html: "<p>Disposable uses content</p>",
+            published: true,
+            archived: false,
+            original_content: true,
+            publish_date: "2026-02-20T00:00:00".parse::<laravel::time::civil::DateTime>()?,
+            preview_secret: "fixture-only",
+        })
+        .await?;
+        create!(Post {
+            id: 3007_i64,
+            title: "Later visible post",
+            slug: "fixture-later",
+            published: true,
+            archived: false,
+            original_content: true,
+            publish_date: "2026-05-01T00:00:00".parse::<laravel::time::civil::DateTime>()?,
+            preview_secret: "fixture-only",
+        })
+        .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    for path in ["/uses", "/3006-old-slug"] {
+        app.get(path)
+            .await
+            .assert_ok()
+            .assert_see("Disposable uses content")
+            .assert_see_html("rel=\"canonical\" href=\"http://localhost/uses\"")
+            .assert_see_html("href=\"/3007-fixture-later\"")
+            .assert_dont_see("Private draft")
+            .assert_dont_see("Archived article");
+    }
+    app.get("/1-old-slug")
+        .await
+        .assert_ok()
+        .assert_see_html("href=\"/2-article-2\"");
+}
+
+#[tokio::test]
+async fn demo_uses_ten_post_pages_not_homepage_page_size() {
+    let app = app().await;
+    app.scope(async || {
+        for id in 10_i64..21 {
+            create!(Post {
+                id,
+                title: format!("Demo fixture {id}"),
+                slug: format!("demo-{id}"),
+                published: true,
+                archived: false,
+                original_content: true,
+                publish_date: "2026-04-01T00:00:00".parse::<laravel::time::civil::DateTime>()?,
+                preview_secret: "fixture-only",
+            })
+            .await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.get("/demo")
+        .await
+        .assert_ok()
+        .assert_see("Demo fixture 20")
+        .assert_see("Demo fixture 11")
+        .assert_dont_see("Demo fixture 10")
+        .assert_see_html("rel=\"next\"");
+    app.get("/demo?page=2")
+        .await
+        .assert_ok()
+        .assert_see("Demo fixture 10")
+        .assert_dont_see("Demo fixture 11")
+        .assert_dont_see("Private draft")
+        .assert_dont_see("Archived article");
+}
+
+#[tokio::test]
 async fn post_id_routes_preserve_old_slug_behavior_and_private_previews() {
     let app = app().await;
     app.get("/1-an-old-slug")

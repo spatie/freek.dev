@@ -1,0 +1,9 @@
+<ul class="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-6">
+{% for release in albums %}
+  <li class="list-none min-w-0">
+    <img class="w-full aspect-square object-cover ring-1 ring-black/10" src="/uploads/media/music/{{ release.artwork }}" alt="{{ release.title }} artwork" width="360" height="360">
+    <h3 class="mt-2 font-bold leading-tight">{{ release.title }}</h3>
+    <div class="mt-1 flex flex-wrap gap-x-3 text-[13px] leading-relaxed">{% for label, url in release.links|items %}<a class="link" href="{{ url|trim }}">{{ label }}</a>{% endfor %}</div>
+  </li>
+{% endfor %}
+</ul>

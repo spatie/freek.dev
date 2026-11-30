@@ -1,5 +1,10 @@
-use crate::{models::Post, posts};
+use crate::{
+    content,
+    models::{Post, Talk, Video},
+    posts,
+};
 use laravel::http::Request;
+use laravel::str::Str;
 use laravel::view::{View, data, view};
 
 pub async fn archive(request: Request) -> laravel::Result<View> {
@@ -102,5 +107,66 @@ pub async fn static_page(request: Request) -> laravel::Result<View> {
     Ok(view(
         name,
         data! { recent_originals, path => request.path() },
+    ))
+}
+
+pub async fn music() -> laravel::Result<View> {
+    let releases: serde_json::Value =
+        serde_json::from_str(include_str!("../resources/music.json"))?;
+    Ok(view("blog::music", data! { releases, path => "/music" }))
+}
+
+pub async fn speaking() -> laravel::Result<View> {
+    let talks = Talk::query()
+        .order_by(Talk::presented_at.desc())
+        .get()
+        .await?;
+    let mut groups: Vec<(String, Vec<serde_json::Value>)> = Vec::new();
+    let timezone = laravel::time::tz::TimeZone::get("Europe/Brussels")?;
+    for talk in talks {
+        let date = talk.presented_at.to_zoned_datetime(timezone.clone());
+        let day = date.day();
+        let suffix = match (day % 10, day % 100) {
+            (_, 11..=13) => "th",
+            (1, _) => "st",
+            (2, _) => "nd",
+            (3, _) => "rd",
+            _ => "th",
+        };
+        let entry = serde_json::json!({
+            "location": talk.location,
+            "date": format!("{} {day}{suffix} {}", date.strftime("%b"), date.year()),
+            "datetime": date.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string(),
+            "video_link": talk.video_link, "slides_link": talk.slides_link,
+            "joindin_link": talk.joindin_link,
+        });
+        if let Some((_, entries)) = groups.iter_mut().find(|(title, _)| *title == talk.title) {
+            entries.push(entry);
+        } else {
+            groups.push((talk.title, vec![entry]));
+        }
+    }
+    let groups: Vec<_> = groups
+        .into_iter()
+        .map(|(title, talks)| serde_json::json!({"title": title, "talks": talks}))
+        .collect();
+    let videos = Video::query()
+        .order_by(Video::created_at.desc())
+        .get()
+        .await?;
+    let videos: Vec<_> = videos
+        .into_iter()
+        .map(|video| {
+            let campaign = format!("video-{}-{}", video.id, video.title.slug());
+            serde_json::json!({
+                "title": video.title,
+                "embed": video.embed.replace("width=\"560\" height=\"315\"", ""),
+                "html": content::tagged_html_for_campaign(video.html.as_deref().unwrap_or_default(), &campaign),
+            })
+        })
+        .collect();
+    Ok(view(
+        "blog::speaking",
+        data! { videos, talks => groups, path => "/speaking" },
     ))
 }

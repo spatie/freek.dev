@@ -152,6 +152,10 @@ pub fn application() -> ApplicationBuilder {
                 route.get("/about", pages::static_page);
                 route.get("/advertising", pages::static_page);
                 route.get("/legal", pages::static_page);
+                route.get("/music", pages::music);
+                route.get("/speaking", pages::speaking);
+                route.get("/uses", posts::uses);
+                route.get("/demo", posts::index);
                 route.get("/archive", pages::archive);
                 route.get("/archive/{year}", pages::archive);
                 route.get("/topics", topics::index);

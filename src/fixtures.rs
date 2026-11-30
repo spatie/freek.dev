@@ -95,6 +95,30 @@ pub async fn schema() -> laravel::Result<()> {
             table.timestamps();
         })
         .await?;
+    connection
+        .schema()
+        .create("talks", |table| {
+            table.id();
+            table.string("title");
+            table.string("location");
+            table.timestamp("presented_at");
+            table.string("video_link").nullable();
+            table.string("slides_link").nullable();
+            table.string("joindin_link").nullable();
+            table.timestamps();
+        })
+        .await?;
+    connection
+        .schema()
+        .create("videos", |table| {
+            table.id();
+            table.string("title");
+            table.text("text");
+            table.string("embed");
+            table.text("html").nullable();
+            table.timestamps();
+        })
+        .await?;
     let mut transaction = connection.begin().await?;
     spatie_tags::migrate(&mut transaction).await?;
     transaction.commit().await?;

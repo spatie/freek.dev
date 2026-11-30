@@ -1,0 +1,32 @@
+{% extends 'blog::layout' %}
+{% block title %}Speaking - Freek Van der Herten's blog{% endblock %}
+{% block content %}
+<div class="markup mb-8">
+  <h1>Speaking</h1>
+  <p>I love public speaking about programming, particularly PHP, Laravel and JavaScript. The past few years I had the honor of speaking at a lot of conferences across the globe.</p>
+  <p>Most of my talks are very practical. I like to make people <i>feel</i> how and why a particular solution works. Below you can view videos of my talks. Some are recorded at conferences, some are recorded in the comfort of my own home.</p>
+  <h2 id="speaking-at-your-event">Speaking at your event <a href="#speaking-at-your-event" class="permalink">#</a></h2>
+  <p>If you're considering me to speak at your event you can reach me <a href="mailto:freek@spatie.be">via mail</a>. I require you to take care of the costs of the flights (or ground transportation) and hotel.</p>
+  <h2 id="highlights">Highlights <a href="#highlights" class="permalink">#</a></h2>
+</div>
+{% for video in videos %}
+<article class="p-4 -mx-4 sm:mx-0 sm:p-6 bg-gray-100 border-b-5 border-gray-200 mb-6">
+  <h3 class="h3 !mt-0 mb-4">{{ video.title }}</h3>
+  <div class="md:flex text-sm">
+    <div class="markup mb-5 md:mb-0 md:w-1/3 md:pr-4"><template data-lazy-content>{{ video.embed|safe }}</template></div>
+    <div class="flex-1"><div class="markup">{{ video.html|safe }}</div></div>
+  </div>
+</article>
+{% endfor %}
+<div class="markup"><h2 id="all-talks">All talks <a href="#all-talks" class="permalink">#</a></h2></div>
+{% for group in talks %}
+<article class="mt-6">
+  <h2 class="font-semibold leading-tight mb-1">{{ group.title }}</h2>
+  <ul class="leading-relaxed">
+  {% for talk in group.talks %}
+    <li class="text-sm text-gray-700">{{ talk.location }} on <time datetime="{{ talk.datetime }}">{{ talk.date }}</time>{% if talk.video_link %} – <a class="underline" href="{{ talk.video_link }}">Video</a>{% endif %}{% if talk.slides_link %} – <a class="underline" href="{{ talk.slides_link }}">Slides</a>{% endif %}{% if talk.joindin_link %} – <a class="underline" href="{{ talk.joindin_link }}">Joind.in</a>{% endif %}</li>
+  {% endfor %}
+  </ul>
+</article>
+{% endfor %}
+{% endblock %}

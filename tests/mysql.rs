@@ -100,6 +100,35 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .await
         .assert_ok()
         .assert_see("Newsletter");
+    app.scope(async || {
+        create!(freek_dev::models::Talk {
+            title: "MySQL talk", location: "Antwerp",
+            presented_at: "2026-03-01T12:00:00Z".parse::<laravel::time::Timestamp>()?,
+        }).await?;
+        create!(freek_dev::models::Video {
+            title: "MySQL video", text: "Synthetic source-schema fixture", html: "<p>Recorded talk</p>",
+            embed: "<iframe title=\"Fixture video\" src=\"https://video.example.test/embed\"></iframe>",
+        }).await?;
+        Ok::<_, laravel::Error>(())
+    }).await.unwrap();
+    app.get("/speaking")
+        .await
+        .assert_ok()
+        .assert_see("MySQL talk")
+        .assert_see("MySQL video")
+        .assert_see("Mar 1st 2026");
+    app.get("/uses")
+        .await
+        .assert_ok()
+        .assert_see("The uses post doesn't exist in this environment.");
+    app.get("/demo")
+        .await
+        .assert_ok()
+        .assert_see("MySQL fixture");
+    app.get("/music")
+        .await
+        .assert_ok()
+        .assert_see("Beach Architecture");
 
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/php-auth-dates.json")).unwrap();

@@ -95,13 +95,16 @@ pub fn tagged_url(value: &str, campaign: &str) -> String {
 }
 
 pub fn tagged_html(html: &str, post: &Post) -> String {
+    tagged_html_for_campaign(html, &format!("blogpost-{}-{}", post.id, post.slug))
+}
+
+pub fn tagged_html_for_campaign(html: &str, campaign: &str) -> String {
     static LINKS: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?i)href=(["'])(.*?)["']"#).expect("static href regex"));
-    let campaign = format!("blogpost-{}-{}", post.id, post.slug);
     LINKS
         .replace_all(html, |captures: &regex::Captures<'_>| {
             let original = html_escape::decode_html_entities(&captures[2]);
-            let tagged = tagged_url(&original, &campaign);
+            let tagged = tagged_url(&original, campaign);
             if tagged == original {
                 return captures[0].to_owned();
             }

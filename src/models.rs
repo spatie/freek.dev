@@ -105,3 +105,24 @@ pub struct NewsletterTestimonial {
     pub sort_order: i64,
     pub avatar_url: Option<String>,
 }
+
+#[model]
+pub struct Talk {
+    pub id: i64,
+    pub title: String,
+    pub location: String,
+    pub presented_at: Timestamp,
+    pub video_link: Option<String>,
+    pub slides_link: Option<String>,
+    pub joindin_link: Option<String>,
+}
+
+#[model]
+pub struct Video {
+    pub id: i64,
+    pub title: String,
+    pub text: String,
+    pub embed: String,
+    pub html: Option<String>,
+    pub created_at: Option<Timestamp>,
+}

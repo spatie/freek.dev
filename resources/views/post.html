@@ -9,4 +9,10 @@
   <div class="markup leading-relaxed text-pretty">{{ post.html|safe }}</div>
   {% if post.external_url and not archived %}<p class="mt-6"><a href="{{ post.external_url }}" class="link">Read more</a></p>{% endif %}
 </article>
+{% if previous or next %}
+<nav aria-label="Post navigation" data-no-index class="flex justify-between items-baseline gap-4 text-sm text-gray-600 border-b border-gray-200 pb-8 mb-8 mt-8">
+  <div>{% if previous %}<a href="{{ previous.path }}" class="hover:text-black transition-colors">← {{ previous.title }}</a>{% endif %}</div>
+  <div class="text-right">{% if next %}<a href="{{ next.path }}" class="hover:text-black transition-colors">{{ next.title }} →</a>{% endif %}</div>
+</nav>
+{% endif %}
 {% endblock %}

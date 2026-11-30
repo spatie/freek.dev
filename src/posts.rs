@@ -82,6 +82,12 @@ pub async fn articles(posts: Vec<Post>) -> laravel::Result<Vec<Article>> {
 pub async fn index(Query(query): Query<Listing>, request: Request) -> laravel::Result<Response> {
     let page = query.page.unwrap_or(1).clamp(1, 100_000);
     let originals = request.path() == "/originals";
+    let page_size = if request.path() == "/demo" { 10 } else { 20 };
+    let title = if request.path() == "/demo" {
+        "Demo"
+    } else {
+        ""
+    };
     let mut posts = Post::query()
         .filter(Post::published.eq(true))
         .filter(Post::archived.eq(false));
@@ -91,17 +97,17 @@ pub async fn index(Query(query): Query<Listing>, request: Request) -> laravel::R
     let mut posts = posts
         .order_by(Post::publish_date.desc())
         .order_by(Post::id.desc())
-        .offset(u64::from(page - 1) * 20)
-        .limit(21)
+        .offset(u64::from(page - 1) * page_size)
+        .limit(page_size + 1)
         .get()
         .await?;
-    let has_more = posts.len() > 20;
-    posts.truncate(20);
+    let has_more = posts.len() > page_size as usize;
+    posts.truncate(page_size as usize);
     let posts = articles(posts).await?;
     Ok(Response::new(
         view(
             "blog::home",
-            data! { posts, page, has_more, originals, path => request.path() },
+            data! { posts, page, has_more, originals, title, path => request.path() },
         )
         .render()?,
     )
@@ -127,13 +133,69 @@ pub async fn show(
     if !post.published && preview.preview_secret.as_deref() != Some(post.preview_secret.as_str()) {
         return Ok(StatusCode::NOT_FOUND.into_response());
     }
+    render(post).await
+}
+
+pub async fn uses() -> laravel::Result<Response> {
+    let Some(post) = Post::query().find(3006).await? else {
+        return Ok(view("blog::uses-not-found", data! { path => "/uses" }).into_response());
+    };
+    // Like the PHP UsesController, this stable page directly selects its designated post.
+    render(post).await
+}
+
+async fn render(post: Post) -> laravel::Result<Response> {
+    let (previous, next) = if let Some(date) = post.publish_date {
+        let previous = Post::query()
+            .filter(Post::published.eq(true))
+            .filter(Post::archived.eq(false))
+            .filter(Post::publish_date.lt(date))
+            .order_by(Post::publish_date.desc())
+            .first()
+            .await?;
+        let next = Post::query()
+            .filter(Post::published.eq(true))
+            .filter(Post::archived.eq(false))
+            .filter(Post::publish_date.gt(date))
+            .order_by(Post::publish_date.asc())
+            .first()
+            .await?;
+        let link = |post: Post| serde_json::json!({"title": post.title, "path": post.path()});
+        (previous.map(link), next.map(link))
+    } else {
+        (None, None)
+    };
+    let canonical_path = if post.id == 3006 {
+        "/uses".into()
+    } else {
+        post.path()
+    };
+    let canonical = if post.id == 3006 || post.id == 2918 || post.archived {
+        format!(
+            "{}{}",
+            laravel::config().app.url.trim_end_matches('/'),
+            canonical_path
+        )
+    } else {
+        post.external_url.clone().unwrap_or_else(|| {
+            format!(
+                "{}{}",
+                laravel::config().app.url.trim_end_matches('/'),
+                canonical_path
+            )
+        })
+    };
     let archived = post.archived;
     let tags = topics::for_posts(&[post.id])
         .await?
         .remove(&post.id)
         .unwrap_or_default();
     let article = Article::new(post, tags, true)?;
-    let mut response = view("blog::post", data! { post => article, archived }).into_response();
+    let mut response = view(
+        "blog::post",
+        data! { post => article, archived, previous, next, canonical },
+    )
+    .into_response();
     if archived {
         response
             .headers_mut()

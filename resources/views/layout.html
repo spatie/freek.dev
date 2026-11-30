@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Freek Van der Herten's blog on Laravel, PHP and AI{% endblock %}</title>
+  {% if canonical|default('') %}<link rel="canonical" href="{{ canonical }}">{% endif %}
   <link rel="icon" href="/favicon.ico">
   <link rel="stylesheet" href="/build/app.css">
   <link rel="stylesheet" href="https://cloud.typography.com/6194432/6581412/css/fonts.css">
