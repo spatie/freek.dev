@@ -133,6 +133,12 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     .unwrap();
     // Upgrade the first Cloud checkpoint's unrecorded native tables without resetting data.
     app.command("migrate --force").await.assert_successful();
+    app.scope(async || {
+        // Recreate the already-migrated monitor schema from the previous package revision.
+        laravel::db::default_connection()?.query("ALTER TABLE rust_monitored_scheduled_tasks DROP COLUMN registered_on_oh_dear_at, DROP COLUMN last_pinged_at; ALTER TABLE rust_monitored_scheduled_task_log_items DROP COLUMN output; DELETE FROM migrations WHERE migration = '2026_11_30_000005_upgrade_rust_schedule_monitor';").unprepared().await?;
+        Ok::<_, laravel::Error>(())
+    }).await.unwrap();
+    app.command("migrate --force").await.assert_successful();
     app.command("migrate --force").await.assert_successful();
     app.scope(async || {
         laravel::db::table("cache")

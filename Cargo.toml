@@ -21,13 +21,13 @@ spatie-tags = { git = "https://github.com/spatie/laravel-tags-rust", rev = "2409
 spatie-feed = { git = "https://github.com/spatie/laravel-feed-rust", rev = "453db64d22a8ed539514a20e674a880cdc659c59" }
 spatie-laravel-missing-page-redirector = { git = "https://github.com/spatie/laravel-missing-page-redirector-rust", rev = "2b8448ad4c8cffa35f1706fd98b76a2bb2469c18" }
 spatie-site-search = { git = "https://github.com/spatie/laravel-site-search-rust", rev = "52281a2ccf53ce2ebd558bdc5beb0b03b5f993b7", default-features = false, features = ["database-mysql", "database-sqlite"] }
-spatie-responsecache = { git = "https://github.com/spatie/laravel-responsecache-rust", rev = "6ce21c924a6de1a9f07220521482290bb09ddaae" }
+spatie-laravel-responsecache = { git = "https://github.com/spatie/laravel-responsecache-rust", rev = "573c8df6a563ac5bbe0ff76a716a0c0c26cd6f37" }
 spatie-suspicious-login = { git = "https://github.com/spatie/laravel-suspicious-login-rust", rev = "459f7d17b66b842f82b2923f93f23da94b6d1a01", default-features = false, features = ["mysql", "sqlite"] }
 spatie-laravel-honeypot = { git = "https://github.com/spatie/laravel-honeypot-rust", rev = "21af2622c069d9fa453e5e65761b967a0527b27d" }
 spatie-mailcoach-sdk = { git = "https://github.com/spatie/laravel-mailcoach-sdk-rust", rev = "f7fa51f4689132c258c2528b8b1fec882df6f1db" }
 spatie-laravel-mailcoach-mailer = { git = "https://github.com/spatie/laravel-mailcoach-mailer-rust", rev = "26b16407a68fde0f266340247bba007c1267bd92" }
 spatie-laravel-analytics = { git = "https://github.com/spatie/laravel-analytics-rust", rev = "743080cd65dc09da63c1fc254c6ed5459be64216" }
-spatie-laravel-schedule-monitor = { git = "https://github.com/spatie/laravel-schedule-monitor-rust", rev = "94fd6f004ac2eb939074dde9f4daedb875f36ccd", default-features = false, features = ["database-mysql"] }
+spatie-laravel-schedule-monitor = { git = "https://github.com/spatie/laravel-schedule-monitor-rust", rev = "2d13c4b42aa8bab1947c8dd51ca35116ddd18ef2", default-features = false, features = ["database-mysql"] }
 base64 = "0.22"
 regex = "1"
 html-escape = "0.2"
