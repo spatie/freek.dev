@@ -23,9 +23,9 @@ spatie-laravel-missing-page-redirector = { git = "https://github.com/spatie/lara
 spatie-site-search = { git = "https://github.com/spatie/laravel-site-search-rust", rev = "52281a2ccf53ce2ebd558bdc5beb0b03b5f993b7", default-features = false, features = ["database-mysql", "database-sqlite"] }
 spatie-responsecache = { git = "https://github.com/spatie/laravel-responsecache-rust", rev = "6ce21c924a6de1a9f07220521482290bb09ddaae" }
 spatie-suspicious-login = { git = "https://github.com/spatie/laravel-suspicious-login-rust", rev = "459f7d17b66b842f82b2923f93f23da94b6d1a01", default-features = false, features = ["mysql", "sqlite"] }
-spatie-honeypot = { git = "https://github.com/spatie/laravel-honeypot-rust", rev = "c2dc0f08ed61b56f2cf177061868d565ff55ec56" }
+spatie-laravel-honeypot = { git = "https://github.com/spatie/laravel-honeypot-rust", rev = "21af2622c069d9fa453e5e65761b967a0527b27d" }
 spatie-mailcoach-sdk = { git = "https://github.com/spatie/laravel-mailcoach-sdk-rust", rev = "f7fa51f4689132c258c2528b8b1fec882df6f1db" }
-spatie-mailcoach-mailer = { git = "https://github.com/spatie/laravel-mailcoach-mailer-rust", rev = "b1810e054bb70103d67fcd9821789d61cd266477" }
+spatie-laravel-mailcoach-mailer = { git = "https://github.com/spatie/laravel-mailcoach-mailer-rust", rev = "26b16407a68fde0f266340247bba007c1267bd92" }
 spatie-laravel-analytics = { git = "https://github.com/spatie/laravel-analytics-rust", rev = "743080cd65dc09da63c1fc254c6ed5459be64216" }
 spatie-laravel-schedule-monitor = { git = "https://github.com/spatie/laravel-schedule-monitor-rust", rev = "94fd6f004ac2eb939074dde9f4daedb875f36ccd", default-features = false, features = ["database-mysql"] }
 base64 = "0.22"

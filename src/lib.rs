@@ -69,6 +69,8 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
             if domain.starts_with("https://") || domain.starts_with("http://") {
                 mailcoach = mailcoach.api_base_url(domain);
             }
+            // Override the generic provider's API_TOKEN default; that key belongs to the SDK here.
+            config.set(mailcoach.clone());
             config.mail.add_mailer("mailcoach", mailcoach);
             config.set(popular::AnalyticsConfig {
                 property_id: env.get("ANALYTICS_PROPERTY_ID").unwrap_or_default(),
@@ -102,9 +104,9 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
         .with_providers(|providers| {
             providers.add(spatie_suspicious_login::SuspiciousLogin::default());
             providers.add(spatie_mailcoach_sdk::MailcoachServiceProvider);
+            providers.add(spatie_mailcoach_mailer::service_provider());
         })
         .with_services(|services| {
-            spatie_mailcoach_mailer::register(services.mail());
             services.singleton(|app| async move {
                 popular::client(app.config().section::<popular::AnalyticsConfig>())
             });

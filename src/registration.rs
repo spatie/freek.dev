@@ -35,6 +35,7 @@ pub async fn form(request: Request) -> laravel::Result<View> {
 #[laravel::http::middleware]
 pub async fn protect(request: Request, next: Next) -> laravel::Result<Response> {
     ProtectAgainstSpam::new(honeypot(&request)?)
+        .respond_with(spatie_honeypot::RejectSpam)
         .handle(request, next)
         .await
 }

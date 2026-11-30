@@ -521,6 +521,67 @@ async fn newsletter_generation_keeps_carbon_leap_year_overflow_in_old_post_windo
 }
 
 #[tokio::test]
+async fn mailcoach_provider_keeps_sdk_and_transport_credentials_separate_and_log_default_safe() {
+    let sdk = MockServer::start().await;
+    let transport = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/campaigns"))
+        .and(wiremock::matchers::bearer_token("sdk-only-fixture-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"data":[],"links":{"next":null},"meta":{"current_page":1,"total":0}}),
+        ))
+        .expect(1)
+        .mount(&sdk)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/transactional-mails/send"))
+        .and(wiremock::matchers::bearer_token(
+            "transport-only-fixture-token",
+        ))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(2)
+        .mount(&transport)
+        .await;
+    let app = freek_dev::application()
+        .unwrap()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("MAIL_MAILER", "log")
+        .with_env("MAILCOACH_API_TOKEN", "sdk-only-fixture-token")
+        .with_env("MAILCOACH_API_ENDPOINT", sdk.uri())
+        .with_env("MAILCOACH_DOMAIN", transport.uri())
+        .with_env("MAILCOACH_TOKEN", "transport-only-fixture-token")
+        .with_env("MAIL_FROM_ADDRESS", "sender@example.test")
+        .with_config(|config, _| {
+            let mut connection = ConnectionConfig::new("sqlite::memory:");
+            connection.max_connections = 1;
+            config.database.default = "test".into();
+            config.database.add_connection("test", connection);
+            let typed = config
+                .section::<spatie_mailcoach_mailer::Mailcoach>()
+                .clone();
+            config.mail.add_mailer("typed-app-transport", typed);
+        })
+        .create();
+    app.scope(freek_dev::fixtures::schema).await.unwrap();
+    app.command("mailcoach-mailer:send-test --to reader@example.test")
+        .await
+        .assert_failed();
+    assert!(transport.received_requests().await.unwrap().is_empty());
+    app.command("newsletter:sync-campaigns")
+        .await
+        .assert_successful();
+    for mailer in ["mailcoach", "typed-app-transport"] {
+        app.command(&format!(
+            "mailcoach-mailer:send-test --to reader@example.test --mailer {mailer}"
+        ))
+        .await
+        .assert_successful();
+    }
+    assert_eq!(sdk.received_requests().await.unwrap().len(), 1);
+    assert_eq!(transport.received_requests().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn password_reset_mail_uses_configured_mailcoach_and_worker_failure_policy() {
     use laravel::db::{self, values};
 

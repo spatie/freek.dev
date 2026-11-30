@@ -1282,11 +1282,11 @@ dependencies = [
  "sha2 0.11.3",
  "spatie-crawler",
  "spatie-feed",
- "spatie-honeypot",
  "spatie-laravel-analytics",
+ "spatie-laravel-honeypot",
+ "spatie-laravel-mailcoach-mailer",
  "spatie-laravel-missing-page-redirector",
  "spatie-laravel-schedule-monitor",
- "spatie-mailcoach-mailer",
  "spatie-mailcoach-sdk",
  "spatie-markdown",
  "spatie-responsecache",
@@ -4411,19 +4411,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "spatie-honeypot"
-version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-honeypot-rust?rev=c2dc0f08ed61b56f2cf177061868d565ff55ec56#c2dc0f08ed61b56f2cf177061868d565ff55ec56"
-dependencies = [
- "html-escape",
- "laravel-rust",
- "minijinja",
- "serde",
- "serde_urlencoded",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "spatie-laravel-analytics"
 version = "0.1.0"
 source = "git+https://github.com/spatie/laravel-analytics-rust?rev=743080cd65dc09da63c1fc254c6ed5459be64216#743080cd65dc09da63c1fc254c6ed5459be64216"
@@ -4440,6 +4427,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "spatie-laravel-honeypot"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-honeypot-rust?rev=21af2622c069d9fa453e5e65761b967a0527b27d#21af2622c069d9fa453e5e65761b967a0527b27d"
+dependencies = [
+ "html-escape",
+ "laravel-rust",
+ "minijinja",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "spatie-laravel-mailcoach-mailer"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-mailcoach-mailer-rust?rev=26b16407a68fde0f266340247bba007c1267bd92#26b16407a68fde0f266340247bba007c1267bd92"
+dependencies = [
+ "base64 0.22.1",
+ "laravel-rust",
+ "serde",
+ "serde_json",
+ "spatie-laravel-package-tools",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "spatie-laravel-missing-page-redirector"
 version = "0.1.0"
 source = "git+https://github.com/spatie/laravel-missing-page-redirector-rust?rev=2b8448ad4c8cffa35f1706fd98b76a2bb2469c18#2b8448ad4c8cffa35f1706fd98b76a2bb2469c18"
@@ -4448,6 +4463,14 @@ dependencies = [
  "regex",
  "thiserror 2.0.21",
  "url",
+]
+
+[[package]]
+name = "spatie-laravel-package-tools"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-package-tools-rust?rev=f5a00d0986f79b9270a9269739f67baa942b23e1#f5a00d0986f79b9270a9269739f67baa942b23e1"
+dependencies = [
+ "laravel-rust",
 ]
 
 [[package]]
@@ -4461,19 +4484,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "spatie-mailcoach-mailer"
-version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-mailcoach-mailer-rust?rev=b1810e054bb70103d67fcd9821789d61cd266477#b1810e054bb70103d67fcd9821789d61cd266477"
-dependencies = [
- "base64 0.22.1",
- "laravel-rust",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "url",
 ]
 
 [[package]]
