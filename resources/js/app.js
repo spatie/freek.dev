@@ -34,3 +34,38 @@ for (const template of document.querySelectorAll('[data-lazy-content]')) {
   }, { rootMargin: '500px' });
   observer.observe(template.parentElement);
 }
+
+window.addEventListener('load', () => {
+  let twitterLoaded = false;
+  const tweets = new IntersectionObserver((entries, observer) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      if (!twitterLoaded) {
+        twitterLoaded = true;
+        const script = document.createElement('script');
+        script.src = 'https://platform.twitter.com/widgets.js';
+        script.async = true;
+        document.body.appendChild(script);
+      }
+      observer.unobserve(entry.target);
+    }
+  }, { rootMargin: '500px' });
+  for (const tweet of document.querySelectorAll('[data-lazy="twitter"]')) {
+    tweets.observe(tweet);
+  }
+}, { once: true });
+
+for (const button of document.querySelectorAll('[data-copy-url]')) {
+  const label = button.querySelector('[data-copy-label]');
+  let reset;
+  button.addEventListener('click', async () => {
+    clearTimeout(reset);
+    try {
+      await navigator.clipboard.writeText(button.dataset.copyUrl);
+      label.textContent = 'Copied!';
+    } catch {
+      label.textContent = 'Could not copy';
+    }
+    reset = setTimeout(() => { label.textContent = 'Copy link'; }, 2000);
+  });
+}

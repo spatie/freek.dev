@@ -28,6 +28,19 @@ pub struct Article {
     tags: Vec<Topic>,
     theme: &'static str,
     reading_time: usize,
+    description: String,
+    published_at: Option<String>,
+    is_tweet: bool,
+    tweet: Option<Tweet>,
+}
+
+#[derive(Serialize)]
+struct Tweet {
+    url: String,
+    author: String,
+    initial: String,
+    handle: String,
+    text: String,
 }
 
 impl Article {
@@ -41,10 +54,15 @@ impl Article {
         } else {
             "#cbd5e0"
         };
+        let excerpt = content::excerpt(&post)?;
+        let description = scraper::Html::parse_fragment(&excerpt)
+            .root_element()
+            .text()
+            .collect();
         let html = if full {
             post.html.clone().unwrap_or_default()
         } else {
-            content::excerpt(&post)?
+            excerpt
         };
         let html = content::tagged_html(&html, &post);
         let external_url = post
@@ -52,6 +70,27 @@ impl Article {
             .as_deref()
             .map(|url| content::tagged_url(url, &format!("blogpost-{}-{}", post.id, post.slug)));
         let reading_time = content::reading_time(post.text.as_deref().unwrap_or_default());
+        let tweet = post
+            .shared_tweet_url
+            .as_ref()
+            .filter(|url| !url.is_empty())
+            .map(|url| {
+                let author = post.shared_tweet_author.clone().unwrap_or_default();
+                Tweet {
+                    url: url.clone(),
+                    initial: author.chars().take(1).collect(),
+                    author,
+                    handle: url::Url::parse(url)
+                        .ok()
+                        .and_then(|url| url.path_segments()?.next().map(str::to_owned))
+                        .unwrap_or_default(),
+                    text: post.shared_tweet_text.clone().unwrap_or_default(),
+                }
+            });
+        let is_tweet = tweet.is_some() || tags.iter().any(|tag| tag.name == "tweet");
+        let published_at = post
+            .publication_time()?
+            .map(|date| date.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string());
         Ok(Self {
             path: post.path(),
             date: post
@@ -61,11 +100,15 @@ impl Article {
             id: post.id,
             title: post.title,
             html,
-            original: post.original_content,
+            original: post.original_content && !is_tweet,
             external_url,
             tags,
             theme,
             reading_time,
+            description,
+            published_at,
+            is_tweet,
+            tweet,
         })
     }
 }
@@ -232,9 +275,27 @@ async fn render(post: Post) -> laravel::Result<Response> {
         .remove(&post.id)
         .unwrap_or_default();
     let article = Article::new(post, tags, true)?;
+    let share_url = format!(
+        "{}{}",
+        laravel::config().app.url.trim_end_matches('/'),
+        article.path
+    );
+    let share_x = format!(
+        "https://x.com/intent/tweet?{}",
+        url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("url", &share_url)
+            .append_pair("text", &article.title)
+            .finish()
+    );
+    let share_linkedin = format!(
+        "https://www.linkedin.com/sharing/share-offsite/?{}",
+        url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("url", &share_url)
+            .finish()
+    );
     let mut response = view(
         "blog::post",
-        data! { post => article, archived, previous, next, canonical, keep_reading },
+        data! { post => article, archived, previous, next, canonical, keep_reading, share_url, share_x, share_linkedin },
     )
     .into_response();
     if archived {

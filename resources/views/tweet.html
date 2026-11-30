@@ -1,0 +1,13 @@
+<div class="tweet-embed" data-lazy="twitter">
+  <blockquote class="twitter-tweet" data-dnt="true" data-conversation="none">
+    <figure class="tweet-card">
+      <figcaption class="tweet-card-author">
+        <span class="tweet-card-avatar" aria-hidden="true">{{ post.tweet.initial }}</span>
+        <span><strong>{{ post.tweet.author }}</strong><span class="tweet-card-handle">@{{ post.tweet.handle }}</span></span>
+        <span class="tweet-card-mark" aria-label="On X">𝕏</span>
+      </figcaption>
+      <p class="tweet-card-text" dir="auto">{{ post.tweet.text }}</p>
+      <div class="tweet-card-footer"><span>Worth sharing</span><a href="{{ post.tweet.url }}" target="_blank" rel="noopener noreferrer">Read on X <span aria-hidden="true">↗</span></a></div>
+    </figure>
+  </blockquote>
+</div>

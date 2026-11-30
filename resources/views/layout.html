@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Freek Van der Herten's blog on Laravel, PHP and AI{% endblock %}</title>
   {% if canonical|default('') %}<link rel="canonical" href="{{ canonical }}">{% endif %}
+  {% block seo %}{% endblock %}
   <link rel="icon" href="/favicon.ico">
   <link rel="stylesheet" href="/build/app.css">
   <script type="module" src="/build/app.js"></script>

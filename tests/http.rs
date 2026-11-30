@@ -827,6 +827,146 @@ async fn post_id_routes_preserve_old_slug_behavior_and_private_previews() {
 }
 
 #[tokio::test]
+async fn shared_tweets_keep_escaped_snapshots_local_links_and_source_post_metadata() {
+    let app = app().await;
+    app.scope(async || {
+        create!(Post {
+            id: 5_i64,
+            title: "A tweet & \"quoted title\"",
+            slug: "shared-tweet",
+            text: "My commentary",
+            html: "<p>My <strong>commentary</strong> &amp; context</p>",
+            published: true,
+            archived: false,
+            original_content: false,
+            external_url: "https://example.test/not-the-tweet",
+            shared_tweet_url: "https://x.com/fixture_handle/status/123456789",
+            shared_tweet_author: "Éditor <script>alert(1)</script>",
+            shared_tweet_text: "First line\n<script>alert(2)</script>\nLast & line",
+            publish_date: "2026-06-15T12:34:56".parse::<laravel::time::civil::DateTime>()?,
+            preview_secret: "tweet-fixture",
+        })
+        .await?;
+        let legacy = create!(Post {
+            id: 6_i64,
+            title: "Legacy tagged tweet",
+            slug: "legacy-tweet",
+            html: "<p>Old embedded markup</p>",
+            published: true,
+            archived: false,
+            original_content: false,
+            preview_secret: "legacy-tweet-fixture",
+        })
+        .await?;
+        legacy
+            .taggable()
+            .sync_names(&Tags::new("en")?, &["tweet"], None)
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    let response = app.get("/5-old-slug").await;
+    response
+        .assert_ok()
+        .assert_see("My")
+        .assert_see("Worth sharing");
+    let html = scraper::Html::parse_document(&response.text());
+    let select = |selector| scraper::Selector::parse(selector).unwrap();
+    let card = html.select(&select(".tweet-card")).next().unwrap();
+    assert_eq!(
+        card.select(&select(".tweet-card-avatar"))
+            .next()
+            .unwrap()
+            .text()
+            .collect::<String>(),
+        "É"
+    );
+    assert!(
+        card.text()
+            .collect::<String>()
+            .contains("First line\n<script>alert(2)</script>\nLast & line")
+    );
+    assert_eq!(card.select(&select("script")).count(), 0);
+    assert_eq!(html.select(&select("article > p a")).count(), 0);
+    assert_eq!(
+        html.select(&select("meta[property='article:published_time']"))
+            .next()
+            .unwrap()
+            .value()
+            .attr("content"),
+        Some("2026-06-15T12:34:56+02:00")
+    );
+    assert_eq!(
+        html.select(&select("meta[name=description]"))
+            .next()
+            .unwrap()
+            .value()
+            .attr("content"),
+        Some("My commentary & context")
+    );
+    assert_eq!(
+        html.select(&select("[data-copy-url]"))
+            .next()
+            .unwrap()
+            .value()
+            .attr("data-copy-url"),
+        Some("http://localhost/5-shared-tweet")
+    );
+    let share = html
+        .select(&select("a[href^='https://x.com/intent/tweet?']"))
+        .next()
+        .unwrap();
+    let share = url::Url::parse(share.value().attr("href").unwrap()).unwrap();
+    let pairs: std::collections::HashMap<_, _> = share.query_pairs().collect();
+    assert_eq!(pairs["url"], "http://localhost/5-shared-tweet");
+    assert_eq!(pairs["text"], "A tweet & \"quoted title\"");
+    let home = app.get("/").await;
+    home.assert_ok();
+    let home = scraper::Html::parse_document(&home.text());
+    let article = home
+        .select(&select("article"))
+        .find(|article| article.text().collect::<String>().contains("A tweet &"))
+        .unwrap();
+    assert_eq!(
+        article
+            .select(&select("h2 a"))
+            .next()
+            .unwrap()
+            .value()
+            .attr("href"),
+        Some("/5-shared-tweet")
+    );
+    assert!(
+        !article
+            .value()
+            .attr("class")
+            .unwrap()
+            .contains("opacity-80")
+    );
+    assert_eq!(article.select(&select(".post-read-more")).count(), 0);
+    assert_eq!(article.select(&select(".tweet-card")).count(), 1);
+    let legacy = home
+        .select(&select("article"))
+        .find(|article| {
+            article
+                .text()
+                .collect::<String>()
+                .contains("Legacy tagged tweet")
+        })
+        .unwrap();
+    assert_eq!(legacy.select(&select(".post-read-more")).count(), 0);
+    app.get("/4-archived")
+        .await
+        .assert_ok()
+        .assert_see_html("name=\"robots\" content=\"noindex, follow\"");
+    app.get("/1-original")
+        .await
+        .assert_ok()
+        .assert_see_html("content=\"2026-01-01T10:00:00+01:00\"");
+}
+
+#[tokio::test]
 async fn topics_count_only_visible_posts_and_use_the_php_morph_alias() {
     let app = app().await;
     app.get("/topics")

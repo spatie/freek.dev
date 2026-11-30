@@ -1,13 +1,24 @@
 {% extends 'blog::layout' %}
 {% block title %}{{ post.title }} - Freek Van der Herten's blog{% endblock %}
+{% block seo %}
+  <meta name="description" content="{{ post.description }}">
+  {% if archived %}<meta name="robots" content="noindex, follow">{% endif %}
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="{{ post.title }} | freek.dev">
+  {% for tag in post.tags %}<meta property="article:tag" content="{{ tag.name }}">{% endfor %}
+  {% if post.published_at %}<meta property="article:published_time" content="{{ post.published_at }}">{% endif %}
+  <meta name="twitter:title" content="{{ post.title }} | freek.dev">
+  <meta name="twitter:site" content="@freekmurze">
+  <meta name="twitter:creator" content="@freekmurze">
+{% endblock %}
 {% block content %}
 <article>
   <div class="mb-5" style="height:6px;background:{{ post.theme }};box-shadow:0 3px 0 #000"></div>
-  <header class="mb-6"><h1 class="text-2xl md:text-3xl font-extrabold leading-tight text-balance mb-2">{{ post.title }}</h1><p class="text-sm text-gray-700">{{ post.date }}{% if post.original %} by Freek Van der Herten{% endif %}</p></header>
+  <header class="mb-6"><h1 class="text-2xl md:text-3xl font-extrabold leading-tight text-balance mb-2">{{ post.title }}</h1><p class="text-sm text-gray-700">{% if post.published_at %}<time datetime="{{ post.published_at }}">{{ post.date }}</time>{% else %}This post has not been published yet{% endif %}{% if post.original %} by Freek Van der Herten – {{ post.reading_time }} minute read{% endif %}</p></header>
   {% if archived %}<p class="bg-yellow-50 p-4 mb-6">This post has been archived.</p>{% endif %}
   <div class="flex flex-wrap gap-1.5 mb-6">{% for tag in post.tags %}<a href="/tags/{{ tag.slug }}" class="bg-gray-50 rounded-md px-2.5 py-1 text-[13px] text-gray-500">{{ tag.name }}</a>{% endfor %}</div>
-  <div class="markup leading-relaxed text-pretty">{{ post.html|safe }}</div>
-  {% if post.external_url and not archived %}<p class="mt-6"><a href="{{ post.external_url }}" class="link">Read more</a></p>{% endif %}
+  <div class="markup leading-relaxed text-pretty">{{ post.html|safe }}{% if post.tweet %}{% include 'blog::tweet' %}{% endif %}</div>
+  {% if post.external_url and not archived and not post.is_tweet %}<p class="mt-6"><a href="{{ post.external_url }}" class="link" target="_blank" rel="noopener noreferrer">Read more</a></p>{% endif %}
 </article>
 {% if previous or next %}
 <nav aria-label="Post navigation" data-no-index class="flex justify-between items-baseline gap-4 text-sm text-gray-600 border-b border-gray-200 pb-8 mb-8 mt-8">
@@ -15,6 +26,8 @@
   <div class="text-right">{% if next %}<a href="{{ next.path }}" class="hover:text-black transition-colors">{{ next.title }} →</a>{% endif %}</div>
 </nav>
 {% endif %}
+{% include 'blog::post-share' %}
+<div class="mb-8">{% include 'blog::newsletter-block' %}</div>
 {% if keep_reading %}
 <section data-no-index aria-labelledby="keep-reading-heading" class="-mx-4 sm:mx-0 p-4 sm:p-6 md:p-8 bg-gray-100 border-b-5 border-gray-200 text-sm text-gray-700 mb-8">
   <h2 id="keep-reading-heading" class="font-extrabold text-2xl leading-tight mb-4 text-black">Keep reading</h2>
@@ -28,4 +41,5 @@
   </ul>
 </section>
 {% endif %}
+<p data-no-index class="text-sm text-gray-600 mb-8">Found something interesting to share? <a href="/community/link/create" class="underline hover:text-black">Submit a link</a> to the <a href="/community" class="underline hover:text-black">community section</a>.</p>
 {% endblock %}
