@@ -1280,10 +1280,10 @@ dependencies = [
  "serde_json",
  "sha1 0.11.0",
  "sha2 0.11.3",
- "spatie-analytics",
  "spatie-crawler",
  "spatie-feed",
  "spatie-honeypot",
+ "spatie-laravel-analytics",
  "spatie-laravel-missing-page-redirector",
  "spatie-laravel-schedule-monitor",
  "spatie-mailcoach-mailer",
@@ -4366,22 +4366,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "spatie-analytics"
-version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-analytics-rust?rev=d0638ddd44fbbf81f417ecf7327b65064fb6e531#d0638ddd44fbbf81f417ecf7327b65064fb6e531"
-dependencies = [
- "jiff 1.0.3",
- "jsonwebtoken",
- "laravel-rust",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
 name = "spatie-crawler"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4437,6 +4421,22 @@ dependencies = [
  "serde",
  "serde_urlencoded",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "spatie-laravel-analytics"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-analytics-rust?rev=743080cd65dc09da63c1fc254c6ed5459be64216#743080cd65dc09da63c1fc254c6ed5459be64216"
+dependencies = [
+ "jiff 1.0.3",
+ "jsonwebtoken",
+ "laravel-rust",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
