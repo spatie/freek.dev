@@ -60,6 +60,20 @@ The guard permits only `127.0.0.1` and the disposable name prefix, and refuses a
 
 The workflow builds assets, formats/lints, runs the HTTP suite and explicitly executes the MySQL check against MySQL 8.4. It reads the **repository Actions secret** `SPATIE_GITHUB_TOKEN` only during locked Cargo fetching through a temporary GitHub credential helper. Later Cargo steps run offline. It does not clone the PHP blog, private framework-copy or Cloud smoke app. Hosted CI must run before any green-CI claim.
 
+## Isolated Cloud test app
+
+Freek authorized a separate `freek-dev-rust` Laravel Cloud application for fixture-only testing. This does not authorize deploying the original site, using production data or changing its domain. The app uses the private repository's `private-blog-checkpoint` branch, native Rust runtime, Rust 1.100.1 and embedded templates. The build command is `sh scripts/cloud-build.sh`; the start command is `freek-dev serve`. Cloud places the executable on PATH at runtime, not under `target/release`.
+
+The build compiles Vite assets and fetches locked private dependencies using a read-only `PRIVATE_GITHUB_TOKEN` Cloud variable. `scripts/git-credential.sh` returns it only for the ten allowlisted GitHub HTTPS package repositories, without writing a credential file. Never put the token in a dependency URL or logs.
+
+The test environment has one `flex-512mb` app replica in Frankfurt and a new private `mysql-flex-512mb` MySQL 8.4 cluster with 5 GiB storage. Attach its `freek_migration_test_cloud` database so Cloud supplies `DATABASE_URL`. Disable push-to-deploy, deploy hooks and app/database hibernation. Set startup/readiness probes to `/up` on port 8080, disable the scheduler, and add one colocated Custom background process running `freek-dev queue:work database --sleep=1`. This is not a PHP worker preset or Cloud managed queue. Disable edge caching and indexing for the fixture site.
+
+Use production mode with debug off, the exact HTTPS `APP_URL`, a newly generated `APP_KEY`, `LARAVEL_CLOUD=1`, `DB_MAX_CONNECTIONS=5`, `SESSION_DRIVER=database`, `SESSION_SECURE_COOKIE=true`, `QUEUE_CONNECTION=database`, `CACHE_STORE=memory`, `MAIL_MAILER=log`, `LOG_CHANNEL=stderr`, and `LOG_FORMAT=json`. Leave provider credentials unset. The test site is not an external-mail delivery test; do not subscribe test users to the real newsletter.
+
+The first deployment alone uses `BLOG_CLOUD_FIXTURES=1` and deploy command `freek-dev fixtures:cloud`. That command requires the Cloud flag, MySQL driver, exact disposable database name and **zero existing tables** before importing the retained source dump/migration fixture. It adds native session/queue storage and three synthetic posts, but no accounts. It refuses repeated imports rather than dropping data. After initialization, remove the deploy command and set `BLOG_CLOUD_FIXTURES=0`; later deployments must not rerun the import. Native fixture storage is created directly, so do not run the initial native-storage migrations against it again. Future migrations need a fixture-specific baseline first.
+
+`/up` proves boot health, not database or worker readiness. Verify rendered listings, post/feed queries, auth/session requests and actual queued-job processing separately. This test app is not evidence that the remaining workflows below work on Cloud.
+
 ## Remaining work
 
 This is a testable partial application, not a completed conversion or a Laravel Cloud support claim.
@@ -73,7 +87,7 @@ This is a testable partial application, not a completed conversion or a Laravel 
 - **Analytics and AI:** popular-post URL aggregation/stale fallback, GA4 registration, Anthropic tagging, OpenAI embeddings and related-post computation.
 - **Storage and images:** existing object-storage/media paths, testimonial avatar conversions, OG-image package/templates/rate-limit/queue integration, real capture and failure handling.
 - **MCP:** authenticated `/mcp/posts` transport, original nine tool schemas/behavior, Sanctum SHA-256 token lookup/expiry, admin checks and throttling. The endpoint is not implemented rather than exposed without security.
-- **Deployment validation:** no Cloud deployment has been attempted. Object storage, external providers, long scheduler processes and durable queue-worker lifecycle remain unverified. The separate smoke app is not proof of these blog workflows.
+- **Deployment validation:** the isolated Cloud test app is configured, with deployment verification tracked separately in the app thread. Object storage, external providers, long scheduler processes and durable queue-worker lifecycle remain unverified. The separate smoke app is not proof of these blog workflows.
 
 ## Private dependency sources
 

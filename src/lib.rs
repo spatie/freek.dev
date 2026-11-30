@@ -65,7 +65,10 @@ pub fn application() -> ApplicationBuilder {
         })
         .with_commands(|commands, _| {
             #[cfg(feature = "fixtures")]
-            commands.add::<fixtures::fixture_command>();
+            {
+                commands.add::<fixtures::fixture_command>();
+                commands.add::<fixtures::cloud_command>();
+            }
             commands.add::<search::crawl>();
         })
         .with_views(|views, _| {

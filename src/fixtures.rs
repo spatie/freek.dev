@@ -122,6 +122,46 @@ pub async fn fixture_command(console: &mut Console) -> laravel::Result<()> {
         admin: false,
     })
     .await?;
+    seed_posts().await?;
+    console.info("Created disposable SQLite fixture schema, three posts, and reader@example.test (password: fixture-password); no production migrations ran.");
+    Ok(())
+}
+
+#[laravel::console::command("fixtures:cloud")]
+pub async fn cloud_command(console: &mut Console) -> laravel::Result<()> {
+    let connection = db::default_connection()?;
+    laravel::abort_unless(
+        std::env::var("BLOG_CLOUD_FIXTURES").as_deref() == Ok("1")
+            && std::env::var("LARAVEL_CLOUD").as_deref() == Ok("1")
+            && connection.driver_name() == "MySQL",
+        403,
+    )?;
+    let name: Option<String> = connection.query("SELECT DATABASE()").scalar().await?;
+    laravel::abort_unless(name.as_deref() == Some("freek_migration_test_cloud"), 403)?;
+    let tables: Option<i64> = connection
+        .query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()")
+        .scalar()
+        .await?;
+    // The retained source dump contains DROP statements: never import into a populated database.
+    laravel::abort_unless(tables == Some(0), 409)?;
+    connection
+        .query(include_str!("../database/source/mysql-schema.sql"))
+        .unprepared()
+        .await?;
+    connection
+        .query(include_str!("../tests/fixtures/mysql-source-additions.sql"))
+        .unprepared()
+        .await?;
+    let mut transaction = connection.begin().await?;
+    native_sessions::migrate(&mut transaction).await?;
+    queue::migrate(&mut transaction).await?;
+    transaction.commit().await?;
+    seed_posts().await?;
+    console.info("Created empty-database-only Cloud fixtures: original MySQL schema, native storage and three synthetic posts; no user accounts.");
+    Ok(())
+}
+
+async fn seed_posts() -> laravel::Result<()> {
     for (id, title, original, html) in [
         (
             1,
@@ -166,6 +206,5 @@ pub async fn fixture_command(console: &mut Console) -> laravel::Result<()> {
             post.taggable().sync_names(&tags, &names, None).await?;
         }
     }
-    console.info("Created disposable SQLite fixture schema, three posts, and reader@example.test (password: fixture-password); no production migrations ran.");
     Ok(())
 }
