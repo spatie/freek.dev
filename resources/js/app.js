@@ -1,3 +1,10 @@
+window.addEventListener('load', () => {
+  const fonts = document.createElement('link');
+  fonts.rel = 'stylesheet';
+  fonts.href = 'https://cloud.typography.com/6194432/6581412/css/fonts.css';
+  document.head.appendChild(fonts);
+}, { once: true });
+
 for (const frame of document.querySelectorAll('[data-newsletter-content]')) {
   let observer;
   function resizeContent() {
