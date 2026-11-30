@@ -6,7 +6,7 @@ The behavior reference is `spatie/freek.dev` at `1ef00da4b032f18b1356adc1708cf0d
 
 ## Run locally
 
-Private Git dependencies require authenticated read access to the repositories listed in `Cargo.toml` and `Cargo.lock`. Use your normal Git credential manager; never put a token in a manifest or repository file.
+Git dependencies and immutable revisions are listed in `Cargo.toml` and `Cargo.lock`. Where authenticated access is needed, use your normal Git credential manager; never put a token in a manifest or repository file. Existing CI and Cloud credential handling remains unchanged pending a complete Git-source access audit.
 
 ```sh
 cp .env.example .env
@@ -125,6 +125,6 @@ This is a testable partial application, not a completed conversion or a Laravel 
 - **MCP:** authenticated `/mcp/posts` transport, original nine tool schemas/behavior, Sanctum SHA-256 token lookup/expiry, admin checks and throttling. The endpoint is not implemented rather than exposed without security.
 - **Deployment validation:** isolated Cloud HTTP/auth/search, native database cache, persistent-worker pause/resume and log-mail processing are exercised, with evidence tracked in the app thread. Object storage, external providers, long scheduler processes, restart/recovery and multi-replica behavior remain unverified. The separate smoke app is not proof of these blog workflows.
 
-## Private dependency sources
+## Dependency sources
 
-Twelve direct private Git repositories are pinned: `laravel-markdown-rust`, `laravel-tags-rust`, `laravel-feed-rust`, `laravel-missing-page-redirector-rust`, `laravel-site-search-rust`, `laravel-responsecache-rust`, `laravel-suspicious-login-rust`, `laravel-honeypot-rust`, `laravel-mailcoach-sdk-rust`, `laravel-mailcoach-mailer-rust`, `laravel-analytics-rust`, and `laravel-schedule-monitor-rust`, all under `spatie`. Tags also fetches `spatie/laravel-translatable-rust`. Exact immutable revisions are in the manifest/lockfile. The framework and crawler are registry dependencies. Other package handoffs are not dependencies until explicitly integrated here.
+Twelve direct Git repositories are pinned: `laravel-markdown-rust`, `laravel-tags-rust`, `laravel-feed-rust`, `laravel-missing-page-redirector-rust`, `laravel-site-search-rust`, `laravel-responsecache-rust`, `laravel-suspicious-login-rust`, `laravel-honeypot-rust`, `laravel-mailcoach-sdk-rust`, `laravel-mailcoach-mailer-rust`, `laravel-analytics-rust`, and `laravel-schedule-monitor-rust`, all under `spatie`. Tags also fetches `spatie/laravel-translatable-rust`. Exact immutable revisions are in the manifest/lockfile. The framework and crawler are registry dependencies. Other package handoffs are not dependencies until explicitly integrated here. The redirector uses Cargo package `spatie-laravel-missing-page-redirector` while retaining the Rust import `spatie_missing_page_redirector`; its optional config and events are not enabled by the app.

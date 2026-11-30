@@ -1284,11 +1284,11 @@ dependencies = [
  "spatie-crawler",
  "spatie-feed",
  "spatie-honeypot",
+ "spatie-laravel-missing-page-redirector",
  "spatie-laravel-schedule-monitor",
  "spatie-mailcoach-mailer",
  "spatie-mailcoach-sdk",
  "spatie-markdown",
- "spatie-missing-page-redirector",
  "spatie-responsecache",
  "spatie-site-search",
  "spatie-suspicious-login",
@@ -4440,6 +4440,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "spatie-laravel-missing-page-redirector"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-missing-page-redirector-rust?rev=2b8448ad4c8cffa35f1706fd98b76a2bb2469c18#2b8448ad4c8cffa35f1706fd98b76a2bb2469c18"
+dependencies = [
+ "laravel-rust",
+ "regex",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "spatie-laravel-schedule-monitor"
 version = "0.1.0"
 source = "git+https://github.com/spatie/laravel-schedule-monitor-rust?rev=94fd6f004ac2eb939074dde9f4daedb875f36ccd#94fd6f004ac2eb939074dde9f4daedb875f36ccd"
@@ -4492,17 +4503,6 @@ dependencies = [
  "slug",
  "syntect",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "spatie-missing-page-redirector"
-version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-missing-page-redirector-rust?rev=57ebc9cae2305aada77ed5181ed3937b903bed15#57ebc9cae2305aada77ed5181ed3937b903bed15"
-dependencies = [
- "laravel-rust",
- "regex",
- "thiserror 2.0.21",
- "url",
 ]
 
 [[package]]

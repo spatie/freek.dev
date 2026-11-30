@@ -19,7 +19,7 @@ url = "2"
 spatie-markdown = { git = "https://github.com/spatie/laravel-markdown-rust", rev = "6e74330c654c7f4d90cef63e146f6ba5fb10b42f" }
 spatie-tags = { git = "https://github.com/spatie/laravel-tags-rust", rev = "24096bed415a798797d02968043591ab9884dcdd" }
 spatie-feed = { git = "https://github.com/spatie/laravel-feed-rust", rev = "453db64d22a8ed539514a20e674a880cdc659c59" }
-spatie-missing-page-redirector = { git = "https://github.com/spatie/laravel-missing-page-redirector-rust", rev = "57ebc9cae2305aada77ed5181ed3937b903bed15" }
+spatie-laravel-missing-page-redirector = { git = "https://github.com/spatie/laravel-missing-page-redirector-rust", rev = "2b8448ad4c8cffa35f1706fd98b76a2bb2469c18" }
 spatie-site-search = { git = "https://github.com/spatie/laravel-site-search-rust", rev = "52281a2ccf53ce2ebd558bdc5beb0b03b5f993b7", default-features = false, features = ["database-mysql", "database-sqlite"] }
 spatie-responsecache = { git = "https://github.com/spatie/laravel-responsecache-rust", rev = "6ce21c924a6de1a9f07220521482290bb09ddaae" }
 spatie-suspicious-login = { git = "https://github.com/spatie/laravel-suspicious-login-rust", rev = "459f7d17b66b842f82b2923f93f23da94b6d1a01", default-features = false, features = ["mysql", "sqlite"] }
