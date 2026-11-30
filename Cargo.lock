@@ -1281,6 +1281,7 @@ dependencies = [
  "sha2 0.11.3",
  "spatie-feed",
  "spatie-honeypot",
+ "spatie-mailcoach-mailer",
  "spatie-mailcoach-sdk",
  "spatie-markdown",
  "spatie-missing-page-redirector",
@@ -4379,6 +4380,19 @@ dependencies = [
  "serde",
  "serde_urlencoded",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "spatie-mailcoach-mailer"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-mailcoach-mailer-rust?rev=b1810e054bb70103d67fcd9821789d61cd266477#b1810e054bb70103d67fcd9821789d61cd266477"
+dependencies = [
+ "base64 0.22.1",
+ "laravel-rust",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]

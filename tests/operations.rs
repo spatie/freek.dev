@@ -518,3 +518,90 @@ async fn newsletter_generation_keeps_carbon_leap_year_overflow_in_old_post_windo
     assert!(!markdown.contains("Before Carbon window"));
     assert!(!markdown.contains("After Carbon window"));
 }
+
+#[tokio::test]
+async fn password_reset_mail_uses_configured_mailcoach_and_worker_failure_policy() {
+    use laravel::db::{self, values};
+
+    for status in [200_u16, 403, 503] {
+        let server = MockServer::start().await;
+        let expected_attempts = if status == 503 { 3 } else { 1 };
+        Mock::given(method("POST"))
+            .and(path("/api/transactional-mails/send"))
+            .respond_with(ResponseTemplate::new(status).set_body_string("Fixture mail response"))
+            .expect(expected_attempts)
+            .mount(&server)
+            .await;
+        let app = freek_dev::application()
+            .for_testing(env!("CARGO_MANIFEST_DIR"))
+            .with_env("MAIL_MAILER", "mailcoach")
+            .with_env("MAILCOACH_DOMAIN", server.uri())
+            .with_env("MAILCOACH_TOKEN", "transactional-fixture-token")
+            .with_env("MAIL_FROM_ADDRESS", "sender@example.test")
+            .with_env("MAIL_FROM_NAME", "Fixture Blog")
+            .with_config(|config, _| {
+                config.app.url = "http://localhost".into();
+                config.app.key = Some("base64:eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=".into());
+                config.queue.default = "database".into();
+                let mut connection = ConnectionConfig::new("sqlite::memory:");
+                connection.max_connections = 1;
+                config.database.default = "test".into();
+                config.database.add_connection("test", connection);
+            })
+            .create();
+        app.scope(async || {
+            freek_dev::fixtures::schema().await?;
+            db::table("users")
+                .insert(values! {
+                    id:1_i64,name:"Fixture Reader",email:"reader@example.test",password:"unused",
+                })
+                .await?;
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        app.post("/password/email")
+            .form(json!({"email":"reader@example.test"}))
+            .await
+            .assert_redirect_to("/password/reset");
+        assert!(
+            server.received_requests().await.unwrap().is_empty(),
+            "request handler must queue rather than send"
+        );
+        for attempt in 1..=expected_attempts {
+            app.command("queue:work database --stop-when-empty --max-jobs=1 --max-time=10")
+                .await
+                .assert_successful();
+            app.scope(async || {
+                let retrying = status == 503 && attempt < expected_attempts;
+                assert_eq!(db::table("rust_jobs").count().await?, u64::from(retrying));
+                assert_eq!(db::table("rust_failed_jobs").count().await?, u64::from(status != 200 && !retrying));
+                if retrying {
+                    db::table("rust_jobs").update(values! {
+                        available_at: laravel::now().timestamp().checked_sub(std::time::Duration::from_secs(1))?,
+                    }).await?;
+                }
+                Ok::<_, laravel::Error>(())
+            }).await.unwrap();
+        }
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(requests.len(), expected_attempts as usize);
+        for request in requests {
+            assert_eq!(
+                request.headers["authorization"],
+                "Bearer transactional-fixture-token"
+            );
+            let payload: serde_json::Value = request.body_json().unwrap();
+            assert_eq!(payload["from"], "Fixture Blog <sender@example.test>");
+            assert_eq!(payload["to"], "reader@example.test");
+            assert_eq!(payload["subject"], "Reset Password Notification");
+            assert!(
+                payload["html"]
+                    .as_str()
+                    .unwrap()
+                    .contains("/password/reset/")
+            );
+            assert!(!payload["html"].as_str().unwrap().contains("unused"));
+        }
+    }
+}

@@ -25,6 +25,7 @@ spatie-responsecache = { git = "https://github.com/spatie/laravel-responsecache-
 spatie-suspicious-login = { git = "https://github.com/spatie/laravel-suspicious-login-rust", rev = "459f7d17b66b842f82b2923f93f23da94b6d1a01", default-features = false, features = ["mysql", "sqlite"] }
 spatie-honeypot = { git = "https://github.com/spatie/laravel-honeypot-rust", rev = "c2dc0f08ed61b56f2cf177061868d565ff55ec56" }
 spatie-mailcoach-sdk = { git = "https://github.com/spatie/laravel-mailcoach-sdk-rust", rev = "f7fa51f4689132c258c2528b8b1fec882df6f1db" }
+spatie-mailcoach-mailer = { git = "https://github.com/spatie/laravel-mailcoach-mailer-rust", rev = "b1810e054bb70103d67fcd9821789d61cd266477" }
 regex = "1"
 html-escape = "0.2"
 scraper = "0.24"

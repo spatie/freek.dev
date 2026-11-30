@@ -46,6 +46,16 @@ pub fn application() -> ApplicationBuilder {
             config.set(newsletter::NewsletterConfig {
                 email_list_uuid: env.get("MAILCOACH_EMAIL_LIST_UUID").unwrap_or_default(),
             });
+            let domain = env.get::<String>("MAILCOACH_DOMAIN").unwrap_or_default();
+            let mut mailcoach = spatie_mailcoach_mailer::Mailcoach::new(
+                &domain,
+                env.get::<String>("MAILCOACH_TOKEN").unwrap_or_default(),
+            );
+            // The PHP app's domain setting accepts an origin, not only a hostname.
+            if domain.starts_with("https://") || domain.starts_with("http://") {
+                mailcoach = mailcoach.api_base_url(domain);
+            }
+            config.mail.add_mailer("mailcoach", mailcoach);
             config.set(edge_cache::EdgeCacheConfig {
                 cloud_token: env.get("LARAVEL_CLOUD_PURGE_TOKEN").unwrap_or_default(),
                 cloud_environment: env
@@ -68,6 +78,7 @@ pub fn application() -> ApplicationBuilder {
             providers.add(spatie_suspicious_login::SuspiciousLogin::default());
             providers.add(spatie_mailcoach_sdk::MailcoachServiceProvider);
         })
+        .with_services(|services| spatie_mailcoach_mailer::register(services.mail()))
         .with_middleware(|middleware, _| {
             middleware.append(redirects::LegacyRedirects);
             middleware.web(|web| {

@@ -20,16 +20,24 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     assert_eq!(parsed.host_str(), Some("127.0.0.1"));
     assert!(parsed.path().starts_with("/freek_migration_test"));
     let mailcoach = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/api/transactional-mails/send"))
+        .respond_with(wiremock::ResponseTemplate::new(204))
+        .expect(3)
+        .mount(&mailcoach)
+        .await;
     let endpoint = mailcoach.uri();
     let app = freek_dev::application()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("MAILCOACH_EMAIL_LIST_UUID", "fixture-list")
+        .with_env("MAIL_MAILER", "mailcoach")
+        .with_env("MAILCOACH_DOMAIN", mailcoach.uri())
+        .with_env("MAILCOACH_TOKEN", "transactional-fixture-token")
         .with_config(move |config, _| {
             config.app.url = "http://localhost".into();
             config.app.key = Some("base64:eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=".into());
             config.session.driver = laravel::config::session::Driver::Database;
             config.queue.default = "database".into();
-            config.mail.default = "log".into();
             config.set(spatie_mailcoach_sdk::MailcoachConfig {
                 api_token: "fixture-token".into(),
                 endpoint,
@@ -355,9 +363,39 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     .freeze_time();
     app.command("newsletter:generate").await.assert_successful();
     let requests = mailcoach.received_requests().await.unwrap();
+    let messages: Vec<serde_json::Value> = requests
+        .iter()
+        .filter(|request| request.url.path() == "/api/transactional-mails/send")
+        .map(|request| {
+            assert_eq!(
+                request.headers["authorization"],
+                "Bearer transactional-fixture-token"
+            );
+            request.body_json().unwrap()
+        })
+        .collect();
+    assert_eq!(messages.len(), 3);
+    assert!(
+        messages
+            .iter()
+            .any(|message| message["subject"] == "Unusual login to your account")
+    );
+    assert!(messages.iter().any(|message| {
+        message["subject"] == "Reset Password Notification"
+            && message["html"]
+                .as_str()
+                .unwrap()
+                .contains("/password/reset/")
+    }));
+    assert!(messages.iter().any(|message| {
+        message["html"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("/email/verify/")
+    }));
     let draft: serde_json::Value = requests
         .iter()
-        .find(|request| request.method == "POST")
+        .find(|request| request.method == "POST" && request.url.path() == "/api/campaigns")
         .unwrap()
         .body_json()
         .unwrap();
