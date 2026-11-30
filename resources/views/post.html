@@ -15,4 +15,17 @@
   <div class="text-right">{% if next %}<a href="{{ next.path }}" class="hover:text-black transition-colors">{{ next.title }} →</a>{% endif %}</div>
 </nav>
 {% endif %}
+{% if keep_reading %}
+<section data-no-index aria-labelledby="keep-reading-heading" class="-mx-4 sm:mx-0 p-4 sm:p-6 md:p-8 bg-gray-100 border-b-5 border-gray-200 text-sm text-gray-700 mb-8">
+  <h2 id="keep-reading-heading" class="font-extrabold text-2xl leading-tight mb-4 text-black">Keep reading</h2>
+  <ul class="space-y-3">
+    {% for recommendation in keep_reading %}
+    <li class="flex items-baseline gap-2">
+      <span aria-hidden="true" class="w-1.5 h-1.5 rounded-full shrink-0 mt-1.5" style="background-color:{{ recommendation.theme }}"></span>
+      <div><a href="{{ recommendation.path }}" class="font-semibold text-black hover:underline">{{ recommendation.title }}</a><span class="text-xs text-gray-500 ml-1">{{ recommendation.reading_time }} min read</span></div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% endblock %}

@@ -634,6 +634,139 @@ async fn uses_keeps_fixed_post_canonical_and_post_navigation_excludes_private_ne
 }
 
 #[tokio::test]
+async fn keep_reading_preserves_related_priority_visibility_limits_and_reading_times() {
+    let app = app().await;
+    app.scope(async || {
+        for id in [6_i64, 7, 9, 10, 11, 12] {
+            let text = match id {
+                7 => format!(
+                    "{}<p title=\"ignored > attribute words\">alpha</p><p>beta</p>",
+                    "word ".repeat(199)
+                ),
+                9 => format!("{}last", "one-two can't ".repeat(100)),
+                10 => String::new(),
+                _ => "A short post".into(),
+            };
+            create!(Post {
+                id,
+                title: format!("Recommendation {id} <script>"),
+                slug: format!("recommendation-{id}"),
+                text,
+                html: "<p>Much shorter rendered HTML</p>",
+                published: true,
+                archived: false,
+                original_content: true,
+                preview_secret: "recommendation-fixture",
+            })
+            .await?;
+        }
+        Post::query()
+            .find(1)
+            .await?
+            .unwrap()
+            .update()
+            .related_post_ids(serde_json::json!([9, 3, 4, 999, 7, 6]))
+            .await?;
+        laravel::cache::put(
+            "freekdev.popular-posts.v1",
+            vec![2_i64, 9, 1, 10, 11, 12],
+            std::time::Duration::from_secs(3600),
+        )
+        .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    let response = app.get("/1-old-slug").await;
+    response.assert_ok();
+    let html = scraper::Html::parse_document(&response.text());
+    let section = html
+        .select(
+            &scraper::Selector::parse(
+                "section[aria-labelledby=keep-reading-heading][data-no-index]",
+            )
+            .unwrap(),
+        )
+        .next()
+        .unwrap();
+    let links: Vec<_> = section
+        .select(&scraper::Selector::parse("li a").unwrap())
+        .map(|link| link.value().attr("href").unwrap())
+        .collect();
+    assert_eq!(
+        links,
+        [
+            "/9-recommendation-9",
+            "/7-recommendation-7",
+            "/2-article-2",
+            "/10-recommendation-10",
+            "/11-recommendation-11"
+        ]
+    );
+    let rows: Vec<_> = section
+        .select(&scraper::Selector::parse("li").unwrap())
+        .map(|row| row.text().collect::<String>())
+        .collect();
+    assert!(rows[0].contains("2 min read"));
+    assert!(rows[1].contains("1 min read"));
+    assert!(rows[3].contains("0 min read"));
+    assert!(
+        section
+            .select(&scraper::Selector::parse("script").unwrap())
+            .next()
+            .is_none()
+    );
+
+    app.scope(async || {
+        Post::query()
+            .find(1)
+            .await?
+            .unwrap()
+            .update()
+            .related_post_ids(serde_json::json!([9, 3, 4, 999, 998, 6]))
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    let response = app.get("/1-old-slug").await;
+    let html = scraper::Html::parse_document(&response.text());
+    let links: Vec<_> = html
+        .select(
+            &scraper::Selector::parse("section[aria-labelledby=keep-reading-heading] li a")
+                .unwrap(),
+        )
+        .map(|link| link.value().attr("href").unwrap())
+        .collect();
+    assert_eq!(
+        links,
+        [
+            "/9-recommendation-9",
+            "/2-article-2",
+            "/10-recommendation-10",
+            "/11-recommendation-11"
+        ]
+    );
+    app.scope(async || {
+        laravel::cache::forget("freekdev.popular-posts.v1").await?;
+        Post::query()
+            .find(1)
+            .await?
+            .unwrap()
+            .update()
+            .related_post_ids(serde_json::json!([]))
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.get("/1-old-slug")
+        .await
+        .assert_ok()
+        .assert_dont_see("Keep reading");
+}
+
+#[tokio::test]
 async fn demo_uses_ten_post_pages_not_homepage_page_size() {
     let app = app().await;
     app.scope(async || {

@@ -13,6 +13,20 @@ pub fn editorial(markdown: &str) -> laravel::Result<String> {
         .to_html(markdown)?)
 }
 
+pub fn reading_time(text: &str) -> usize {
+    static TAGS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?s)<!--.*?-->|<(?:"[^"]*"|'[^']*'|[^'">])*>"#)
+            .expect("static HTML tag regex")
+    });
+    // The source counts ASCII words in raw Markdown after strip_tags, not rendered HTML.
+    static WORDS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[a-zA-Z][a-zA-Z'-]*").expect("static PHP word regex"));
+    WORDS
+        .find_iter(&TAGS.replace_all(text, ""))
+        .count()
+        .div_ceil(200)
+}
+
 pub fn full_html(post: &Post) -> String {
     let mut html = tagged_html(post.html.as_deref().unwrap_or_default(), post);
     if let Some(tweet) = &post.shared_tweet_url {

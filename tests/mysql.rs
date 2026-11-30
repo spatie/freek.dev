@@ -507,8 +507,32 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         assert_eq!(laravel::db::table("newsletter_campaigns").count().await?, 1);
         assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
         assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
+        let related = create!(Post {
+            title: "MySQL related article",
+            slug: "mysql-related",
+            text: "word ".repeat(201),
+            html: "<p>Related HTML</p>",
+            published: true,
+            archived: false,
+            original_content: true,
+            preview_secret: "mysql-related-fixture",
+        })
+        .await?;
+        Post::query()
+            .find(1)
+            .await?
+            .unwrap()
+            .update()
+            .related_post_ids(serde_json::json!([related.id]))
+            .await?;
         Ok::<_, laravel::Error>(())
     })
     .await
     .unwrap();
+    web.get("/1-old-slug")
+        .await
+        .assert_ok()
+        .assert_see("Keep reading")
+        .assert_see("MySQL related article")
+        .assert_see("2 min read");
 }

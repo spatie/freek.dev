@@ -27,6 +27,7 @@ pub struct Article {
     external_url: Option<String>,
     tags: Vec<Topic>,
     theme: &'static str,
+    reading_time: usize,
 }
 
 impl Article {
@@ -50,6 +51,7 @@ impl Article {
             .external_url
             .as_deref()
             .map(|url| content::tagged_url(url, &format!("blogpost-{}-{}", post.id, post.slug)));
+        let reading_time = content::reading_time(post.text.as_deref().unwrap_or_default());
         Ok(Self {
             path: post.path(),
             date: post
@@ -63,6 +65,7 @@ impl Article {
             external_url,
             tags,
             theme,
+            reading_time,
         })
     }
 }
@@ -154,6 +157,35 @@ pub async fn uses() -> laravel::Result<Response> {
 }
 
 async fn render(post: Post) -> laravel::Result<Response> {
+    let related_ids: Vec<_> = post
+        .related_post_ids
+        .as_ref()
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(5)
+        .filter_map(serde_json::Value::as_i64)
+        .collect();
+    let mut keep_reading = if related_ids.is_empty() {
+        Vec::new()
+    } else {
+        let mut related = Post::query()
+            .filter(Post::id.is_in(&related_ids))
+            .filter(Post::published.eq(true))
+            .filter(Post::archived.eq(false))
+            .get()
+            .await?;
+        related.sort_by_key(|post| related_ids.iter().position(|id| *id == post.id));
+        related
+    };
+    keep_reading.extend(
+        crate::popular::posts(5)
+            .await?
+            .into_iter()
+            .filter(|popular| popular.id != post.id && !related_ids.contains(&popular.id)),
+    );
+    keep_reading.truncate(5);
+    let keep_reading = articles(keep_reading).await?;
     let (previous, next) = if let Some(date) = post.publish_date {
         let previous = Post::query()
             .filter(Post::published.eq(true))
@@ -202,7 +234,7 @@ async fn render(post: Post) -> laravel::Result<Response> {
     let article = Article::new(post, tags, true)?;
     let mut response = view(
         "blog::post",
-        data! { post => article, archived, previous, next, canonical },
+        data! { post => article, archived, previous, next, canonical, keep_reading },
     )
     .into_response();
     if archived {
