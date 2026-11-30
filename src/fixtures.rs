@@ -6,11 +6,21 @@ use spatie_tags::{HasTags, Tags};
 
 use crate::models::Post;
 
+#[path = "../database/migrations/2026_11_30_000002_create_native_package_storage.rs"]
+mod native_packages;
 #[path = "../database/migrations/2026_11_30_000001_create_rust_queues.rs"]
-mod queue;
-
+mod native_queue;
 #[path = "../database/migrations/2026_11_30_000000_create_rust_sessions.rs"]
 mod native_sessions;
+
+async fn migrate_storage(connection: db::AnyConnection) -> laravel::Result<()> {
+    let mut transaction = connection.begin().await?;
+    native_sessions::migrate(&mut transaction).await?;
+    native_queue::migrate(&mut transaction).await?;
+    transaction.commit().await?;
+    native_packages::migrate(&connection).await?;
+    Ok(())
+}
 
 pub async fn schema() -> laravel::Result<()> {
     let connection = db::default_connection()?;
@@ -86,10 +96,7 @@ pub async fn schema() -> laravel::Result<()> {
         })
         .await?;
     let mut transaction = connection.begin().await?;
-    native_sessions::migrate(&mut transaction).await?;
-    queue::migrate(&mut transaction).await?;
     spatie_tags::migrate(&mut transaction).await?;
-    spatie_suspicious_login::migrate(&mut transaction).await?;
     transaction.commit().await?;
     connection
         .schema()
@@ -100,9 +107,7 @@ pub async fn schema() -> laravel::Result<()> {
             table.timestamps();
         })
         .await?;
-    spatie_site_search::SiteSearch::new(connection, "freek")?
-        .migrate()
-        .await?;
+    migrate_storage(connection).await?;
     Ok(())
 }
 
@@ -152,10 +157,7 @@ pub async fn cloud_command(console: &mut Console) -> laravel::Result<()> {
         .query(include_str!("../tests/fixtures/mysql-source-additions.sql"))
         .unprepared()
         .await?;
-    let mut transaction = connection.begin().await?;
-    native_sessions::migrate(&mut transaction).await?;
-    queue::migrate(&mut transaction).await?;
-    transaction.commit().await?;
+    migrate_storage(connection).await?;
     seed_posts().await?;
     console.info("Created empty-database-only Cloud fixtures: original MySQL schema, native storage and three synthetic posts; no user accounts.");
     Ok(())

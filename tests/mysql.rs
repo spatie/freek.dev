@@ -74,6 +74,9 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     })
     .await
     .unwrap();
+    // Upgrade the first Cloud checkpoint's unrecorded native tables without resetting data.
+    app.command("migrate --force").await.assert_successful();
+    app.command("migrate --force").await.assert_successful();
     app.get("/").await.assert_ok().assert_see("MySQL fixture");
     app.get("/topics").await.assert_ok().assert_see("1 posts");
     app.get("/tags/php")
@@ -88,6 +91,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .await
         .assert_ok()
         .assert_see("MySQL fixture");
+    app.get("/search?query=Laravel").await.assert_ok();
 
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/php-auth-dates.json")).unwrap();
@@ -178,6 +182,66 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .assert_status(302);
     app.scope(async || {
         assert_eq!(laravel::db::table("rust_jobs").count().await?, 1);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.command("queue:work database --stop-when-empty --max-time=10")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
+        assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+
+    let page = app.get("/register").await;
+    page.assert_ok();
+    let document = scraper::Html::parse_document(&page.text());
+    let fields: Vec<_> = document
+        .select(&scraper::Selector::parse("form input[name]:not([type=checkbox])").unwrap())
+        .map(|input| {
+            let name = input.value().attr("name").unwrap();
+            let value = match name {
+                "name" => "MySQL reader",
+                "email" => "new-reader@example.test",
+                "password" | "password_confirmation" => "new-reader-password",
+                _ => input.value().attr("value").unwrap_or_default(),
+            };
+            (name.to_owned(), value.to_owned())
+        })
+        .collect();
+    app.travel(std::time::Duration::from_secs(2));
+    let registered = app
+        .post("/register")
+        .with_cookies_from(&page)
+        .form(fields)
+        .await;
+    registered.assert_status(302).assert_authenticated();
+    app.get("/email/verify")
+        .with_cookies_from(&registered)
+        .await
+        .assert_ok()
+        .assert_authenticated();
+    app.post("/logout")
+        .with_cookies_from(&registered)
+        .await
+        .assert_status(302)
+        .assert_guest();
+    app.post("/login")
+        .form(serde_json::json!({"email":"new-reader@example.test", "password":"new-reader-password"}))
+        .await
+        .assert_status(302)
+        .assert_authenticated();
+    app.scope(async || {
+        assert_eq!(
+            laravel::db::table("suspicious_login_attempts")
+                .count()
+                .await?,
+            2
+        );
         Ok::<_, laravel::Error>(())
     })
     .await
