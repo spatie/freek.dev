@@ -16,6 +16,7 @@ async fn app(endpoint: String) -> (Application, Arc<Mutex<Vec<String>>>) {
     let captured = reports.clone();
     let app = freek_dev::application()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("MAILCOACH_EMAIL_LIST_UUID", "fixture-list")
         .with_errors(move |errors, _| {
             errors.report_all(move |error| captured.lock().unwrap().push(error.to_string()));
         })
@@ -217,4 +218,303 @@ async fn newsletter_partial_upstream_failure_preserves_imports_and_invalidates_p
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn newsletter_generation_creates_only_a_draft_with_source_sections_and_brussels_boundaries() {
+    use freek_dev::models::Post;
+    use laravel::{
+        db::{self, values},
+        model::create,
+    };
+    use spatie_tags::{HasTags, Tags};
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/api/campaigns"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data":[{"uuid":"other","name":"Other newsletter","status":"sent"},
+                {"uuid":"latest","name":"freek.dev newsletter #112 | fixture","status":"draft","created_at":"2026-03-27T23:30:00Z"},
+                {"uuid":"older","name":"freek.dev newsletter #111","status":"sent","created_at":"2026-03-20T12:00:00Z"}],
+            "links":{"next":null},"meta":{"current_page":1,"total":3}
+        }))).expect(1).mount(&server).await;
+    Mock::given(method("POST")).and(path("/api/campaigns"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"data":{"uuid":"new-draft","name":"freek.dev newsletter #113","status":"draft"}})))
+        .expect(1).mount(&server).await;
+    let (app, _) = app(server.uri()).await;
+    app.travel_to(
+        "2026-03-29T22:15:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    app.scope(async || {
+        for (id, title, date) in [
+            (1, "Original &amp; article", "2026-03-28T00:00:00"),
+            (2, "Original PHP article", "2026-03-30T12:00:00"),
+            (3, "External article", "2026-03-30T23:59:59"),
+            (4, "External PHP article", "2026-03-30T13:00:00"),
+            (5, "Shared tweet title", "2026-03-29T15:00:00"),
+            (6, "Legacy tweet", "2026-03-29T15:00:00"),
+            (7, "Unpublished fixture", "2026-03-29T12:00:00"),
+            (8, "Archived fixture", "2026-03-29T12:00:00"),
+            (9, "Before recent boundary", "2026-03-27T23:59:59"),
+            (10, "After recent boundary", "2026-03-31T00:00:00"),
+            (11, "Old lower boundary", "2025-03-16T00:00:00"),
+            (12, "Old upper boundary", "2025-03-30T23:59:59"),
+            (13, "Before old boundary", "2025-03-15T23:59:59"),
+            (14, "After old boundary", "2025-03-31T00:00:00"),
+        ] {
+            let post = create!(Post {
+                id: i64::from(id), title, slug: format!("fixture-{id}"),
+                text: "Manual excerpt<!--more-->hidden", html: "<p>Editorial &amp; detail</p><blockquote>Hidden quote</blockquote>",
+                publish_date: date.parse::<laravel::time::civil::DateTime>()?,
+                original_content: id <= 2, published: id != 7, archived: id == 8,
+                preview_secret: "fixture-only",
+            }).await?;
+            let tags: &[&str] = match id { 2 | 4 => &["php"], 6 => &["tweet"], _ => &[] };
+            post.taggable().sync_names(&Tags::new("en")?, tags, None).await?;
+        }
+        Post::query().filter(Post::id.eq(3)).update().external_url("https://ohdear.app/blog/fixture?sort=new#details").await?;
+        Post::query().filter(Post::id.eq(4)).update().external_url("https://elsewhere.example.test/article").await?;
+        Post::query().filter(Post::id.eq(5)).update()
+            .shared_tweet_url("https://x.com/fixture/status/123")
+            .shared_tweet_author("Fixture <author>")
+            .shared_tweet_text("Safe & useful\n<script>not executable</script>").await?;
+        db::table("users").insert(values! {id:1_i64,name:"Reader & <team>",email:"reader@example.test",password:"unused-fixture"}).await?;
+        for (id, title, status, url) in [
+            (1_i64,"Community fixture","approved","https://community.example.test/article"),
+            (2,"Pending community fixture","pending","https://community.example.test/pending"),
+            (3,"Already a post","approved","https://elsewhere.example.test/article"),
+        ] {
+            db::table("links").insert(values! {id:id,user_id:1_i64,title:title,slug:format!("link-{id}"),url:url,status:status,publish_date:"2026-03-29 12:00:00"}).await?;
+        }
+        Ok::<_,laravel::Error>(())
+    }).await.unwrap();
+    app.command("newsletter:generate")
+        .await
+        .assert_successful()
+        .assert_error_output_contains(
+            "#113 has been created with posts from 2026-03-28 until 2026-03-30",
+        )
+        .assert_error_output_contains("/campaigns/new-draft");
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(
+        requests.len(),
+        2,
+        "draft creation must not send or schedule a campaign"
+    );
+    let request = requests
+        .iter()
+        .find(|request| request.method == "POST")
+        .unwrap();
+    assert_eq!(request.headers["authorization"], "Bearer fixture-token");
+    let body: serde_json::Value = request.body_json().unwrap();
+    assert_eq!(body["name"], "freek.dev newsletter #113");
+    assert_eq!(body["subject"], "freek.dev newsletter #113");
+    assert_eq!(body["email_list_uuid"], "fixture-list");
+    assert_eq!(
+        body["template_uuid"],
+        "86232043-4924-40a1-a0c6-6c9568c4e540"
+    );
+    assert_eq!(body["from_email"], "freek@spatie.be");
+    let markdown = body["fields"]["content"].as_str().unwrap();
+    assert!(markdown.contains("Welcome to the 113th freek.dev newsletter!"));
+    for included in [
+        "Original & article",
+        "Original PHP article",
+        "External article",
+        "External PHP article",
+        "# Noteworthy tweets",
+        "[Legacy tweet]",
+        "Fixture &lt;author&gt;",
+        "Safe &amp; useful<br />",
+        "&lt;script&gt;not executable&lt;/script&gt;",
+        "<strong>My take:</strong> Editorial &amp; detail",
+        "# Community links",
+        "[Community fixture]",
+        "Reader &amp; &lt;team&gt;",
+        "# Old posts",
+        "Old lower boundary",
+        "Old upper boundary",
+        "::unsubscribeUrl::",
+    ] {
+        assert!(
+            markdown.contains(included),
+            "missing {included}: {markdown}"
+        );
+    }
+    for excluded in [
+        "Unpublished fixture",
+        "Archived fixture",
+        "Before recent boundary",
+        "After recent boundary",
+        "Before old boundary",
+        "After old boundary",
+        "[Shared tweet title]",
+        "Pending community fixture",
+        "Already a post",
+        "Manual excerpt",
+        "Hidden quote",
+        "<script>",
+    ] {
+        assert!(
+            !markdown.contains(excluded),
+            "unexpected {excluded}: {markdown}"
+        );
+    }
+    assert!(
+        markdown.find("[Original & article]").unwrap()
+            < markdown.find("[Original PHP article]").unwrap()
+    );
+    assert!(
+        markdown.find("[Original PHP article]").unwrap()
+            < markdown.find("[External article]").unwrap()
+    );
+    assert!(
+        markdown.find("[External article]").unwrap()
+            < markdown.find("[External PHP article]").unwrap()
+    );
+    assert!(markdown.contains("https://ohdear.app/blog/fixture?sort=new&utm_source=newsletter&utm_medium=email&utm_campaign=freek-dev-issue-113#details"));
+    assert!(markdown.contains("[Mailcoach](https://mailcoach.app)"));
+    let html = spatie_markdown::MarkdownRenderer::new()
+        .raw_html(spatie_markdown::RawHtml::Allow)
+        .to_html(markdown)
+        .unwrap();
+    let document = scraper::Html::parse_document(&html);
+    assert_eq!(
+        document
+            .select(&scraper::Selector::parse("table").unwrap())
+            .count(),
+        1
+    );
+    assert_eq!(
+        document
+            .select(&scraper::Selector::parse("script").unwrap())
+            .count(),
+        0
+    );
+    assert!(!html.contains("&amp;amp;"));
+    app.scope(async || {
+        assert_eq!(
+            db::table("newsletter_campaigns").count().await?,
+            0,
+            "drafts must not enter the public archive"
+        );
+        assert_eq!(db::table("rust_jobs").count().await?, 0);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn newsletter_generation_reports_missing_predecessor_and_rejected_draft_without_sending() {
+    for has_predecessor in [false, true] {
+        let server = MockServer::start().await;
+        let campaigns = if has_predecessor {
+            json!([{"uuid":"previous","name":"freek.dev newsletter #20","status":"sent","created_at":"2026-03-28T00:30:00+02:00"}])
+        } else {
+            json!([])
+        };
+        Mock::given(method("GET")).and(path("/api/campaigns"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data":campaigns,"links":{"next":null},"meta":{"current_page":1,"total":u64::from(has_predecessor)}
+            }))).expect(1).mount(&server).await;
+        Mock::given(method("POST"))
+            .and(path("/api/campaigns"))
+            .respond_with(
+                ResponseTemplate::new(422)
+                    .set_body_json(json!({"message":"Fixture rejects draft"})),
+            )
+            .expect(u64::from(has_predecessor))
+            .mount(&server)
+            .await;
+        let (app, _) = app(server.uri()).await;
+        app.command("newsletter:generate").await.assert_failed();
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(requests.len(), if has_predecessor { 2 } else { 1 });
+        if has_predecessor {
+            let body: serde_json::Value = requests
+                .iter()
+                .find(|request| request.method == "POST")
+                .unwrap()
+                .body_json()
+                .unwrap();
+            let markdown = body["fields"]["content"].as_str().unwrap();
+            assert!(markdown.contains("Welcome to the 21st freek.dev newsletter!"));
+            for heading in ["Noteworthy tweets", "# Community links", "# Old posts"] {
+                assert!(!markdown.contains(heading), "empty section: {heading}");
+            }
+        }
+        app.scope(async || {
+            assert_eq!(laravel::db::table("newsletter_campaigns").count().await?, 0);
+            assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn newsletter_generation_keeps_carbon_leap_year_overflow_in_old_post_window() {
+    use laravel::model::create;
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/api/campaigns"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data":[{"uuid":"previous","name":"freek.dev newsletter #21","status":"draft","created_at":"2028-02-28T12:00:00Z"}],
+            "links":{"next":null},"meta":{"current_page":1,"total":1}
+        }))).expect(1).mount(&server).await;
+    Mock::given(method("POST"))
+        .and(path("/api/campaigns"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "data":{"uuid":"new","name":"freek.dev newsletter #22","status":"draft"}
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (app, _) = app(server.uri()).await;
+    app.travel_to(
+        "2028-02-29T12:00:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    app.scope(async || {
+        for (id, title, date) in [
+            (1_i64, "Before Carbon window", "2027-02-14T23:59:59"),
+            (2, "Carbon lower boundary", "2027-02-15T00:00:00"),
+            (3, "Carbon leap overflow", "2027-03-01T23:59:59"),
+            (4, "After Carbon window", "2027-03-02T00:00:00"),
+        ] {
+            create!(freek_dev::models::Post {
+                id,
+                title,
+                slug: format!("leap-{id}"),
+                original_content: true,
+                published: true,
+                archived: false,
+                publish_date: date.parse::<laravel::time::civil::DateTime>()?,
+                preview_secret: "fixture",
+            })
+            .await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.command("newsletter:generate").await.assert_successful();
+    let requests = server.received_requests().await.unwrap();
+    let payload: serde_json::Value = requests
+        .iter()
+        .find(|request| request.method == "POST")
+        .unwrap()
+        .body_json()
+        .unwrap();
+    let markdown = payload["fields"]["content"].as_str().unwrap();
+    assert!(markdown.contains("Carbon lower boundary"));
+    assert!(markdown.contains("Carbon leap overflow"));
+    assert!(!markdown.contains("Before Carbon window"));
+    assert!(!markdown.contains("After Carbon window"));
 }

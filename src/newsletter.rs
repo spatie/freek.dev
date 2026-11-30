@@ -99,18 +99,7 @@ pub async fn sync_campaigns(
                     .as_deref()
                     .or_abort(502)?
                     .parse::<laravel::time::Timestamp>()?;
-                let edition_number = campaign
-                    .name
-                    .split_once('#')
-                    .map(|(_, number)| {
-                        number
-                            .trim_start()
-                            .chars()
-                            .take_while(char::is_ascii_digit)
-                            .collect::<String>()
-                    })
-                    .and_then(|number| number.parse::<i64>().ok())
-                    .unwrap_or(0);
+                let edition_number = edition_number(&campaign.name);
                 create!(NewsletterCampaign {
                     mailcoach_uuid: campaign.uuid.clone(),
                     name: campaign.name.clone(),
@@ -147,4 +136,17 @@ pub async fn sync_campaigns(
         "Done! Imported {imported} campaigns, skipped {skipped} already existing."
     ));
     Ok(())
+}
+
+pub fn edition_number(name: &str) -> i64 {
+    name.split_once('#')
+        .map(|(_, number)| {
+            number
+                .trim_start()
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+        })
+        .and_then(|number| number.parse().ok())
+        .unwrap_or(0)
 }

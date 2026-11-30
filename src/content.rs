@@ -43,9 +43,13 @@ pub fn excerpt(post: &Post) -> laravel::Result<String> {
     {
         return editorial(before);
     }
+    Ok(automatic_excerpt(post))
+}
+
+pub fn automatic_excerpt(post: &Post) -> String {
     let html = post.html.as_deref().unwrap_or_default();
     if !post.original_content {
-        return Ok(html.to_owned());
+        return html.to_owned();
     }
     let html = html.split("<blockquote>").next().unwrap_or_default();
     let document = Html::parse_fragment(html);
@@ -64,10 +68,14 @@ pub fn excerpt(post: &Post) -> laravel::Result<String> {
     if excerpt.len() < text.len() {
         excerpt.push('…');
     }
-    Ok(format!("<p>{}</p>", html_escape::encode_text(&excerpt)))
+    format!("<p>{}</p>", html_escape::encode_text(&excerpt))
 }
 
 pub fn tagged_url(value: &str, campaign: &str) -> String {
+    tagged_url_with(value, "freek.dev", "referral", campaign)
+}
+
+fn tagged_url_with(value: &str, source: &str, medium: &str, campaign: &str) -> String {
     let Ok(url) = url::Url::parse(value) else {
         return value.to_owned();
     };
@@ -81,8 +89,8 @@ pub fn tagged_url(value: &str, campaign: &str) -> String {
         .split_once('#')
         .map_or((value, None), |(before, fragment)| (before, Some(fragment)));
     let query = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("utm_source", "freek.dev")
-        .append_pair("utm_medium", "referral")
+        .append_pair("utm_source", source)
+        .append_pair("utm_medium", medium)
         .append_pair("utm_campaign", campaign)
         .finish();
     format!(
@@ -113,6 +121,22 @@ pub fn tagged_html_for_campaign(html: &str, campaign: &str) -> String {
                 &captures[1],
                 html_escape::encode_quoted_attribute(&tagged),
                 &captures[1]
+            )
+        })
+        .into_owned()
+}
+
+pub fn newsletter_markdown(markdown: &str, edition: i64) -> String {
+    static LINKS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\]\(([^)\s]+)((?:\s+[^)]*)?)\)").expect("static markdown link regex")
+    });
+    let campaign = format!("freek-dev-issue-{edition}");
+    LINKS
+        .replace_all(markdown, |captures: &regex::Captures<'_>| {
+            format!(
+                "]({}{})",
+                tagged_url_with(&captures[1], "newsletter", "email", &campaign),
+                &captures[2]
             )
         })
         .into_owned()

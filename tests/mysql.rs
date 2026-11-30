@@ -23,6 +23,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     let endpoint = mailcoach.uri();
     let app = freek_dev::application()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("MAILCOACH_EMAIL_LIST_UUID", "fixture-list")
         .with_config(move |config, _| {
             config.app.url = "http://localhost".into();
             config.app.key = Some("base64:eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=".into());
@@ -308,10 +309,10 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     Mock::given(method("GET"))
         .and(path("/api/campaigns"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "data":[{"uuid":"mysql-newsletter","name":"freek.dev newsletter #123","status":"sent","sent_at":"2026-02-01T12:00:00Z"}],
+            "data":[{"uuid":"mysql-newsletter","name":"freek.dev newsletter #123","status":"sent","sent_at":"2026-02-01T12:00:00Z","created_at":"2026-01-31T12:00:00Z"}],
             "links":{"next":null},"meta":{"current_page":1,"total":1}
         })))
-        .expect(2).mount(&mailcoach).await;
+        .expect(3).mount(&mailcoach).await;
     Mock::given(method("GET"))
         .and(path("/api/campaigns/mysql-newsletter"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -332,6 +333,40 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     app.command("queue:work database --stop-when-empty --max-time=10")
         .await
         .assert_successful();
+    Mock::given(method("POST"))
+        .and(path("/api/campaigns"))
+        .respond_with(
+            ResponseTemplate::new(201).set_body_json(serde_json::json!({"data":{
+                "uuid":"mysql-draft","name":"freek.dev newsletter #124","status":"draft"
+            }})),
+        )
+        .expect(1)
+        .mount(&mailcoach)
+        .await;
+    app.scope(async || {
+        laravel::db::query!("INSERT INTO links (user_id,title,slug,url,status,publish_date,created_at,updated_at) VALUES (1,'Source schema community link','schema-link','https://community.example.test/source','approved','2026-02-10 12:00:00','2026-02-10 12:00:00','2026-02-10 12:00:00')").insert().await?;
+        Ok::<_,laravel::Error>(())
+    }).await.unwrap();
+    app.travel_to(
+        "2026-02-11T12:00:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    app.command("newsletter:generate").await.assert_successful();
+    let requests = mailcoach.received_requests().await.unwrap();
+    let draft: serde_json::Value = requests
+        .iter()
+        .find(|request| request.method == "POST")
+        .unwrap()
+        .body_json()
+        .unwrap();
+    assert_eq!(draft["name"], "freek.dev newsletter #124");
+    assert_eq!(draft["email_list_uuid"], "fixture-list");
+    let markdown = draft["fields"]["content"].as_str().unwrap();
+    assert!(markdown.contains("MySQL fixture"));
+    assert!(markdown.contains("Source schema community link"));
+    assert!(markdown.contains("Persisted editorial HTML"));
     app.scope(async || {
         assert_eq!(laravel::db::table("newsletter_campaigns").count().await?, 1);
         assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);

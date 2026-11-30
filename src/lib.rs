@@ -9,6 +9,7 @@ mod feeds;
 pub mod fixtures;
 pub mod models;
 mod newsletter;
+mod newsletter_draft;
 mod pages;
 mod passwords;
 mod posts;
@@ -81,6 +82,7 @@ pub fn application() -> ApplicationBuilder {
             }
             commands.add::<search::crawl>();
             commands.add::<newsletter::sync_campaigns>();
+            commands.add::<newsletter_draft::generate>();
         })
         .with_views(|views, _| {
             views.namespace("blog", laravel::embed!("resources/views"));
