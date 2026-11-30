@@ -27,10 +27,12 @@ spatie-honeypot = { git = "https://github.com/spatie/laravel-honeypot-rust", rev
 spatie-mailcoach-sdk = { git = "https://github.com/spatie/laravel-mailcoach-sdk-rust", rev = "f7fa51f4689132c258c2528b8b1fec882df6f1db" }
 spatie-mailcoach-mailer = { git = "https://github.com/spatie/laravel-mailcoach-mailer-rust", rev = "b1810e054bb70103d67fcd9821789d61cd266477" }
 spatie-analytics = { git = "https://github.com/spatie/laravel-analytics-rust", rev = "d0638ddd44fbbf81f417ecf7327b65064fb6e531" }
+spatie-laravel-schedule-monitor = { git = "https://github.com/spatie/laravel-schedule-monitor-rust", rev = "94fd6f004ac2eb939074dde9f4daedb875f36ccd", default-features = false, features = ["database-mysql"] }
 base64 = "0.22"
 regex = "1"
 html-escape = "0.2"
 scraper = "0.24"
+spatie-crawler = "=0.2.2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

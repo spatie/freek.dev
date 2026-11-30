@@ -15,6 +15,7 @@ async fn app(endpoint: String) -> (Application, Arc<Mutex<Vec<String>>>) {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let captured = reports.clone();
     let app = freek_dev::application()
+        .unwrap()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("MAILCOACH_EMAIL_LIST_UUID", "fixture-list")
         .with_errors(move |errors, _| {
@@ -533,6 +534,7 @@ async fn password_reset_mail_uses_configured_mailcoach_and_worker_failure_policy
             .mount(&server)
             .await;
         let app = freek_dev::application()
+            .unwrap()
             .for_testing(env!("CARGO_MANIFEST_DIR"))
             .with_env("MAIL_MAILER", "mailcoach")
             .with_env("MAILCOACH_DOMAIN", server.uri())
@@ -665,6 +667,7 @@ async fn popular_posts_aggregate_url_variants_and_keep_last_good_rank_until_expi
     let errors = Arc::new(Mutex::new(Vec::new()));
     let captured = errors.clone();
     let app = freek_dev::application()
+        .unwrap()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_services(move |services| {
             services.instance(client.clone());
@@ -783,4 +786,340 @@ async fn popular_posts_aggregate_url_variants_and_keep_last_good_rank_until_expi
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/campaigns"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [], "links": {"next": null}, "meta": {"current_page": 1, "total": 0}
+        })))
+        .mount(&server)
+        .await;
+    let (app, reports) = app(server.uri()).await;
+    app.travel_to(
+        "2026-01-06T02:58:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    );
+    app.command("schedule-monitor:sync")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        let monitor =
+            laravel::container::resolve::<spatie_schedule_monitor::ScheduleMonitor>().await?;
+        let tasks = monitor.tasks().await?;
+        assert_eq!(tasks.len(), 4);
+        assert!(tasks.iter().all(|task| task.timezone == "Europe/Brussels"));
+        for (name, cron, grace) in [
+            ("site-search:crawl", "0 2 * * 1", 10),
+            ("responsecache:clear", "0 0 * * *", 5),
+            ("popular-posts", "0 4,16 * * *", 5),
+            ("newsletter:sync-campaigns", "0 * * * *", 10),
+        ] {
+            let task = tasks.iter().find(|task| task.name == name).unwrap();
+            assert_eq!(task.cron_expression, cron);
+            assert_eq!(task.grace_minutes, grace);
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    for (instant, queued) in [
+        ("2026-01-06T02:59:00Z", 0),
+        ("2026-01-06T03:00:00Z", 1),
+        ("2026-01-06T04:00:00Z", 1),
+        ("2026-07-07T02:00:00Z", 2),
+        ("2026-07-07T03:00:00Z", 2),
+        ("2026-01-06T15:00:00Z", 3),
+        ("2026-07-07T14:00:00Z", 4),
+    ] {
+        app.travel_to(instant.parse::<laravel::time::Timestamp>().unwrap());
+        let result = app.command("schedule:run").await;
+        assert_eq!(
+            result.exit_code(),
+            0,
+            "{instant}: {:?}",
+            reports.lock().unwrap()
+        );
+        app.scope(async || {
+            assert_eq!(
+                laravel::db::table("rust_jobs").count().await?,
+                queued,
+                "{instant}"
+            );
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+    }
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_dont_see("Scheduled cache fixture");
+    app.scope(async || {
+        laravel::model::create!(freek_dev::models::Post {
+            title: "Scheduled cache fixture",
+            slug: "scheduled-cache",
+            published: true,
+            archived: false,
+            original_content: true,
+            preview_secret: "fixture-preview",
+        })
+        .await?;
+        laravel::cache::put(
+            "scheduler-fixture-unrelated",
+            "keep",
+            laravel::time::Span::new().hours(24),
+        )
+        .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_dont_see("Scheduled cache fixture");
+    app.travel_to(
+        "2026-07-07T22:00:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    );
+    app.command("schedule:run").await.assert_successful();
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_see("Scheduled cache fixture");
+    app.scope(async || {
+        assert_eq!(
+            laravel::cache::get::<String>("scheduler-fixture-unrelated").await?,
+            Some("keep".into())
+        );
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 5);
+        let monitor =
+            laravel::container::resolve::<spatie_schedule_monitor::ScheduleMonitor>().await?;
+        assert_eq!(
+            monitor
+                .logs("popular-posts")
+                .await?
+                .iter()
+                .filter(|log| log.kind == "finished")
+                .count(),
+            4
+        );
+        assert_eq!(
+            monitor
+                .logs("newsletter:sync-campaigns")
+                .await?
+                .iter()
+                .filter(|log| log.kind == "finished")
+                .count(),
+            7
+        );
+        let clear = monitor.logs("responsecache:clear").await?;
+        assert_eq!(
+            clear
+                .iter()
+                .map(|log| log.kind.as_str())
+                .collect::<Vec<_>>(),
+            ["starting", "finished"]
+        );
+        assert_eq!(clear[1].exit_code, Some(0));
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn scheduled_crawl_is_inline_on_cloud_and_queued_elsewhere() {
+    for (cloud, production) in [(false, false), (true, false), (true, true)] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/robots.txt"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("User-agent: *\nAllow: /\n"))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET")).and(path("/"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(
+                "<title>Excluded root</title><a href='/1-crawl-fixture'>article</a><a href='/2-private'>private</a>rootonlyword", "text/html"
+            ))
+            .expect(u64::from(!production)).mount(&server).await;
+        Mock::given(method("GET")).and(path("/1-crawl-fixture"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(
+                "<title>Crawled title - Freek Van der Herten's blog on Laravel, PHP and AI</title><nav>navonlyword</nav><main>crawledneedle</main><div data-no-index>hiddenonlyword</div>", "text/html"
+            ))
+            .expect(u64::from(!production)).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/2-private"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_raw("<title>Private</title>privateneedle", "text/html")
+                    .insert_header("site-search-do-not-index", "1"),
+            )
+            .expect(u64::from(!production))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/campaigns"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [], "links": {"next": null}, "meta": {"current_page": 1, "total": 0}
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let origin = server.uri();
+        let app = freek_dev::application()
+            .unwrap()
+            .for_testing(env!("CARGO_MANIFEST_DIR"))
+            .with_env("LARAVEL_CLOUD", if cloud { "1" } else { "0" })
+            .with_env("SITE_SEARCH_ALLOW_PRIVATE_NETWORKS", "true")
+            .with_config(move |config, _| {
+                if production {
+                    config.app.env = laravel::config::app::Environment::Production;
+                }
+                config.app.url = origin.clone();
+                config.queue.default = "database".into();
+                let mut connection = ConnectionConfig::new("sqlite::memory:");
+                connection.max_connections = 1;
+                config.database.default = "test".into();
+                config.database.add_connection("test", connection);
+                config.set(spatie_mailcoach_sdk::MailcoachConfig {
+                    endpoint: origin,
+                    api_token: "fixture-token".into(),
+                });
+            })
+            .create();
+        app.scope(async || {
+            freek_dev::fixtures::schema().await?;
+            laravel::model::create!(freek_dev::models::Post {
+                title: "Crawl fixture",
+                slug: "crawl-fixture",
+                preview_secret: "crawl-fixture-preview",
+                published: true,
+                archived: false,
+                original_content: true,
+            })
+            .await?;
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        app.travel_to(
+            "2026-01-05T00:59:00Z"
+                .parse::<laravel::time::Timestamp>()
+                .unwrap(),
+        );
+        app.command("schedule-monitor:sync")
+            .await
+            .assert_successful();
+        app.travel_to(
+            "2026-01-05T01:00:00Z"
+                .parse::<laravel::time::Timestamp>()
+                .unwrap(),
+        );
+        if cloud {
+            app.command("schedule:list --json")
+                .await
+                .assert_successful()
+                .assert_output_contains("--sync");
+        }
+        app.command("schedule:run").await.assert_successful();
+        app.scope(async || {
+            assert_eq!(
+                laravel::db::table("rust_jobs").count().await?,
+                if cloud { 0 } else { 1 },
+                "cloud={cloud}: {:?}",
+                laravel::db::table("rust_jobs")
+                    .value::<String>("payload")
+                    .await?
+            );
+            assert_eq!(
+                laravel::db::table("site_search_pages").count().await?,
+                u64::from(cloud && !production)
+            );
+            let monitor =
+                laravel::container::resolve::<spatie_schedule_monitor::ScheduleMonitor>().await?;
+            let tasks = monitor.tasks().await?;
+            assert_eq!(
+                tasks
+                    .iter()
+                    .find(|task| task.name == "site-search:crawl")
+                    .unwrap()
+                    .grace_minutes,
+                if cloud { 45 } else { 10 }
+            );
+            let logs = monitor.logs("site-search:crawl").await?;
+            assert_eq!(
+                logs.iter().map(|log| log.kind.as_str()).collect::<Vec<_>>(),
+                ["starting", "finished"]
+            );
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        if !cloud {
+            app.command("queue:work database --stop-when-empty --max-time=10")
+                .await
+                .assert_successful();
+        }
+        if production {
+            server.verify().await;
+            continue;
+        }
+        app.scope(async || {
+            assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
+            assert_eq!(
+                laravel::db::table("rust_failed_jobs").count().await?,
+                0,
+                "{:?}",
+                laravel::db::table("rust_failed_jobs")
+                    .value::<String>("exception")
+                    .await?
+            );
+            assert_eq!(
+                laravel::db::table("site_search_pages").count().await?,
+                1,
+                "requests: {:?}",
+                server
+                    .received_requests()
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(|request| request.url.path().to_string())
+                    .collect::<Vec<_>>()
+            );
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        app.get("/search?query=crawledneedle")
+            .await
+            .assert_ok()
+            .assert_see("Crawl fixture");
+        app.scope(async || {
+            let search =
+                spatie_site_search::SiteSearch::new(laravel::db::default_connection()?, "freek")?;
+            assert_eq!(
+                search.query("crawledneedle", 10).await?[0].title,
+                "Crawled title"
+            );
+            for excluded in [
+                "rootonlyword",
+                "navonlyword",
+                "hiddenonlyword",
+                "privateneedle",
+            ] {
+                assert!(search.query(excluded, 10).await?.is_empty(), "{excluded}");
+            }
+            assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
+            assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+    }
 }

@@ -63,6 +63,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     let web_database_url = url.clone();
     let endpoint = mailcoach.uri();
     let app = freek_dev::application()
+        .unwrap()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("MAILCOACH_EMAIL_LIST_UUID", "fixture-list")
         .with_env("MAIL_MAILER", "mailcoach")
@@ -107,6 +108,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
             .query(include_str!("fixtures/mysql-source-additions.sql"))
             .unprepared()
             .await?;
+        connection.query("INSERT INTO monitored_scheduled_tasks (id,name,cron_expression,grace_time_in_minutes,timezone,last_started_at) VALUES (9001,'PHP sentinel','0 3 * * *',17,'Europe/Brussels','2026-01-01 03:00:00'); INSERT INTO monitored_scheduled_task_log_items (id,monitored_scheduled_task_id,type,meta) VALUES (9001,9001,'starting','{\"source\":\"PHP sentinel\"}');").unprepared().await?;
         let mut transaction = connection.begin().await?;
         native_sessions::migrate(&mut transaction).await?;
         native_queue::migrate(&mut transaction).await?;
@@ -143,6 +145,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     .await
     .unwrap();
     let web = freek_dev::application()
+        .unwrap()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_config(move |config, _| {
             config.app.url = "http://localhost".into();
@@ -535,4 +538,78 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .assert_see("Keep reading")
         .assert_see("MySQL related article")
         .assert_see("2 min read");
+
+    let _scheduled_newsletter = wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/api/campaigns"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": [], "links": {"next": null}, "meta": {"current_page": 1, "total": 0}
+            })),
+        )
+        .with_priority(1)
+        .expect(1)
+        .mount_as_scoped(&mailcoach)
+        .await;
+    app.travel_to(
+        "2026-11-30T22:59:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    );
+    app.command("schedule-monitor:sync")
+        .await
+        .assert_successful();
+    app.travel_to(
+        "2026-11-30T23:00:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    );
+    app.command("schedule:run").await.assert_successful();
+    app.scope(async || {
+        let monitor =
+            laravel::container::resolve::<spatie_schedule_monitor::ScheduleMonitor>().await?;
+        assert_eq!(monitor.tasks().await?.len(), 4);
+        let logs = monitor.logs("responsecache:clear").await?;
+        assert_eq!(
+            logs.iter().map(|log| log.kind.as_str()).collect::<Vec<_>>(),
+            ["starting", "finished"]
+        );
+        assert_eq!(
+            laravel::db::table("rust_jobs").count().await?,
+            1,
+            "successful scheduled clear queues an edge purge"
+        );
+        assert_eq!(
+            laravel::db::table("monitored_scheduled_tasks")
+                .count()
+                .await?,
+            1
+        );
+        assert_eq!(
+            laravel::db::table("monitored_scheduled_tasks")
+                .value::<String>("name")
+                .await?,
+            Some("PHP sentinel".into())
+        );
+        assert_eq!(
+            laravel::db::table("monitored_scheduled_tasks")
+                .value::<i64>("grace_time_in_minutes")
+                .await?,
+            Some(17)
+        );
+        assert_eq!(
+            laravel::db::table("monitored_scheduled_task_log_items")
+                .count()
+                .await?,
+            1
+        );
+        assert_eq!(
+            laravel::db::table("monitored_scheduled_task_log_items")
+                .value::<String>("type")
+                .await?,
+            Some("starting".into())
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
 }

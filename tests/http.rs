@@ -17,6 +17,7 @@ async fn configured_app(
     configure: impl FnOnce(&mut laravel::config::Config) + 'static,
 ) -> Application {
     let app = freek_dev::application()
+        .unwrap()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("MAILCOACH_EMAIL_LIST_UUID", "fixture-list")
         .with_config(move |config, _| {

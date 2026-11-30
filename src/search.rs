@@ -1,13 +1,19 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use laravel::console::Console;
+use laravel::console::{Console, clap};
 use laravel::db;
 use laravel::prelude::*;
+use laravel::queue::{Queueable, job};
 use laravel::view::View;
 use spatie_site_search::{SearchConfig, SiteSearch};
 
 use crate::{models::Post, posts};
+
+#[derive(Clone, Default)]
+pub(crate) struct CrawlConfig {
+    pub allow_private_networks: bool,
+}
 
 #[laravel::query]
 pub struct SearchQuery {
@@ -46,32 +52,69 @@ pub async fn show(Query(query): Query<SearchQuery>) -> laravel::Result<View> {
     ))
 }
 
-#[laravel::console::command("site-search:crawl")]
-pub async fn crawl(console: &mut Console) -> laravel::Result<()> {
-    let search = SiteSearch::new(db::default_connection()?, "freek")?;
-    let config = SearchConfig::new(&laravel::config().app.url)?
-        .ignore_urls([
-            "/",
-            "/rss",
-            "/search",
-            "/originals*",
-            "/community*",
-            "/newsletter",
-            "/archive*",
-            "/tags*",
-        ])?
-        .strip_title_suffixes([
-            " - Freek Van der Herten's blog on Laravel, PHP and AI",
-            " - Freek Van der Herten's blog on PHP, Laravel and JavaScript",
-        ]);
-    search
-        .crawl(config, |crawler| {
-            crawler
-                .user_agent("freek.dev site search crawler")
-                .concurrency(1)
-                .delay(Duration::from_millis(100))
-        })
-        .await?;
-    console.info("Site search index refreshed.");
-    Ok(())
+#[derive(clap::Parser)]
+#[command(name = "site-search:crawl")]
+pub struct Crawl {
+    /// Crawl in this process instead of dispatching to the queue.
+    #[arg(long)]
+    sync: bool,
+}
+
+#[laravel::console::command]
+impl Crawl {
+    async fn handle(self, console: &mut Console) -> laravel::Result<()> {
+        if self.sync {
+            laravel::queue::dispatch_sync(CrawlSiteSearch).await?;
+            console.info("Site search index refreshed.");
+        } else {
+            CrawlSiteSearch.dispatch().await?;
+            console.info("Site search crawl queued.");
+        }
+        Ok(())
+    }
+}
+
+#[derive(Queueable)]
+struct CrawlSiteSearch;
+
+#[job(timeout = 30.minutes())]
+impl CrawlSiteSearch {
+    async fn handle(self) -> laravel::Result<()> {
+        let app = laravel::config();
+        let fetcher = spatie_crawler::HttpFetcher::builder()
+            .allow_private_networks(
+                matches!(
+                    app.app.env,
+                    laravel::config::app::Environment::Local
+                        | laravel::config::app::Environment::Testing
+                ) && app.section::<CrawlConfig>().allow_private_networks,
+            )
+            .build()?;
+        let search = SiteSearch::new(db::default_connection()?, "freek")?;
+        let config = SearchConfig::new(&laravel::config().app.url)?
+            .ignore_urls([
+                "/",
+                "/rss",
+                "/search",
+                "/originals*",
+                "/community*",
+                "/newsletter",
+                "/archive*",
+                "/tags*",
+            ])?
+            .strip_title_suffixes([
+                " - Freek Van der Herten's blog on Laravel, PHP and AI",
+                " - Freek Van der Herten's blog on PHP, Laravel and JavaScript",
+            ]);
+        search
+            .crawl(config, |crawler| {
+                crawler
+                    .fetcher(fetcher)
+                    .user_agent("freek.dev site search crawler")
+                    .concurrency(1)
+                    .delay(Duration::from_millis(100))
+            })
+            .await?;
+        Ok(())
+    }
 }

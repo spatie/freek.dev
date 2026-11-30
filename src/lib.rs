@@ -16,6 +16,7 @@ pub mod popular;
 mod posts;
 mod redirects;
 mod registration;
+mod schedules;
 mod search;
 mod topics;
 
@@ -26,8 +27,8 @@ mod topics;
         reason = "Disposable fixtures reuse the registered migration files"
     )
 )]
-pub fn application() -> ApplicationBuilder {
-    Application::configure()
+pub fn application() -> laravel::Result<ApplicationBuilder> {
+    let builder = Application::configure()
         .with_config(|config, env| {
             // PHP sessions are intentionally not imported; keep both payloads and cookies separate.
             config.session.cookie = "freekdev_rust_session".into();
@@ -51,6 +52,11 @@ pub fn application() -> ApplicationBuilder {
             }
             config.queue.batches.table = "rust_job_batches".into();
             config.queue.batches.jobs_table = "rust_job_batch_jobs".into();
+            config.set(search::CrawlConfig {
+                allow_private_networks: env
+                    .get("SITE_SEARCH_ALLOW_PRIVATE_NETWORKS")
+                    .unwrap_or(false),
+            });
             config.set(newsletter::NewsletterConfig {
                 email_list_uuid: env.get("MAILCOACH_EMAIL_LIST_UUID").unwrap_or_default(),
             });
@@ -115,10 +121,11 @@ pub fn application() -> ApplicationBuilder {
                 commands.add::<fixtures::fixture_command>();
                 commands.add::<fixtures::cloud_command>();
             }
-            commands.add::<search::crawl>();
+            commands.add::<search::Crawl>();
             commands.add::<newsletter::sync_campaigns>();
             commands.add::<newsletter_draft::generate>();
             commands.add::<popular::refresh_command>();
+            commands.add::<schedules::clear>();
         })
         .with_views(|views, _| {
             views.namespace("blog", laravel::embed!("resources/views"));
@@ -240,5 +247,6 @@ pub fn application() -> ApplicationBuilder {
                 route.get("/newsletter/archive/{slug}", newsletter::campaign);
                 route.get("/{post}", posts::show);
             });
-        })
+        });
+    schedules::install(builder)
 }

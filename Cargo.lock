@@ -1281,8 +1281,10 @@ dependencies = [
  "sha1 0.11.0",
  "sha2 0.11.3",
  "spatie-analytics",
+ "spatie-crawler",
  "spatie-feed",
  "spatie-honeypot",
+ "spatie-laravel-schedule-monitor",
  "spatie-mailcoach-mailer",
  "spatie-mailcoach-sdk",
  "spatie-markdown",
@@ -4434,6 +4436,19 @@ dependencies = [
  "minijinja",
  "serde",
  "serde_urlencoded",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "spatie-laravel-schedule-monitor"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-schedule-monitor-rust?rev=94fd6f004ac2eb939074dde9f4daedb875f36ccd#94fd6f004ac2eb939074dde9f4daedb875f36ccd"
+dependencies = [
+ "cronexpr",
+ "laravel-rust",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
