@@ -25,6 +25,7 @@ pub struct Article {
     original: bool,
     date: String,
     external_url: Option<String>,
+    external_host: Option<String>,
     tags: Vec<Topic>,
     theme: &'static str,
     reading_time: usize,
@@ -69,6 +70,10 @@ impl Article {
             .external_url
             .as_deref()
             .map(|url| content::tagged_url(url, &format!("blogpost-{}-{}", post.id, post.slug)));
+        let external_host = post
+            .external_url
+            .as_deref()
+            .and_then(|value| url::Url::parse(value).ok()?.host_str().map(str::to_owned));
         let reading_time = content::reading_time(post.text.as_deref().unwrap_or_default());
         let tweet = post
             .shared_tweet_url
@@ -95,13 +100,24 @@ impl Article {
             path: post.path(),
             date: post
                 .publish_date
-                .map(|date| date.strftime("%b %-d, %Y").to_string())
+                .map(|date| {
+                    let day = date.day();
+                    let suffix = match (day % 10, day % 100) {
+                        (_, 11..=13) => "th",
+                        (1, _) => "st",
+                        (2, _) => "nd",
+                        (3, _) => "rd",
+                        _ => "th",
+                    };
+                    format!("{} {day}{suffix} {}", date.strftime("%b"), date.year())
+                })
                 .unwrap_or_default(),
             id: post.id,
             title: post.title,
             html,
             original: post.original_content && !is_tweet,
             external_url,
+            external_host,
             tags,
             theme,
             reading_time,
@@ -150,6 +166,11 @@ pub async fn index(Query(query): Query<Listing>, request: Request) -> laravel::R
     let has_more = posts.len() > page_size as usize;
     posts.truncate(page_size as usize);
     let posts = articles(posts).await?;
+    let top_topics = if request.path() == "/" && page == 1 {
+        topics::top().await?
+    } else {
+        Vec::new()
+    };
     let popular_posts: Vec<_> = if request.path() == "/" && page == 1 {
         crate::popular::posts(8)
             .await?
@@ -162,7 +183,7 @@ pub async fn index(Query(query): Query<Listing>, request: Request) -> laravel::R
     Ok(Response::new(
         view(
             "blog::home",
-            data! { posts, popular_posts, page, has_more, originals, title, path => request.path() },
+            data! { posts, popular_posts, top_topics, page, has_more, originals, title, path => request.path(), wide => request.path() == "/" && page > 1 },
         )
         .render()?,
     )

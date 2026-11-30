@@ -985,6 +985,50 @@ async fn topics_count_only_visible_posts_and_use_the_php_morph_alias() {
             .assert_dont_see("Archived article");
     }
     app.get("/tags/nonexistent").await.assert_not_found();
+
+    app.scope(async || {
+        let tags = Tags::new("en")?;
+        for (id, names) in [
+            (1, vec!["php", "laravel", "less-common", "more-common"]),
+            (2, vec!["more-common", "ai"]),
+            (3, vec!["private-only"]),
+            (4, vec!["archived-only"]),
+        ] {
+            Post::query()
+                .find(id)
+                .await?
+                .unwrap()
+                .taggable()
+                .sync_names(&tags, &names, None)
+                .await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    let homepage = app.get("/").await;
+    homepage
+        .assert_ok()
+        .assert_dont_see("private-only")
+        .assert_dont_see("archived-only");
+    let html = scraper::Html::parse_document(&homepage.text());
+    let topics: Vec<_> = html
+        .select(
+            &scraper::Selector::parse(
+                "aside section[aria-labelledby='browse-topics-heading'] div a",
+            )
+            .unwrap(),
+        )
+        .map(|anchor| anchor.text().collect::<String>())
+        .collect();
+    assert_eq!(
+        topics,
+        ["laravel", "php", "ai", "more-common", "less-common"]
+    );
+    app.get("/?page=2")
+        .await
+        .assert_ok()
+        .assert_dont_see("Browse by topic");
 }
 
 #[tokio::test]

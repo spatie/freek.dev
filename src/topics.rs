@@ -60,7 +60,7 @@ pub async fn for_posts(ids: &[i64]) -> laravel::Result<HashMap<i64, Vec<Topic>>>
     Ok(result)
 }
 
-pub async fn index() -> laravel::Result<View> {
+async fn visible() -> laravel::Result<Vec<Topic>> {
     let morph = "App\\Models\\Post";
     let counts = db::query!("SELECT taggables.tag_id, COUNT(*) AS count FROM taggables JOIN posts ON posts.id = taggables.taggable_id WHERE taggables.taggable_type = {morph} AND posts.published = TRUE AND posts.archived = FALSE AND posts.publish_date IS NOT NULL GROUP BY taggables.tag_id")
         .select().await?;
@@ -80,6 +80,35 @@ pub async fn index() -> laravel::Result<View> {
         })
         .collect();
     topics.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(topics)
+}
+
+pub async fn top() -> laravel::Result<Vec<Topic>> {
+    let priority = [
+        "laravel",
+        "php",
+        "ai",
+        "testing",
+        "performance",
+        "architecture",
+    ];
+    let mut topics = visible().await?;
+    topics.sort_by(|a, b| {
+        let a_priority = priority.iter().position(|name| *name == a.name);
+        let b_priority = priority.iter().position(|name| *name == b.name);
+        match (a_priority, b_priority) {
+            (Some(a), Some(b)) => a.cmp(&b),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => b.count.cmp(&a.count).then_with(|| a.id.cmp(&b.id)),
+        }
+    });
+    topics.truncate(10);
+    Ok(topics)
+}
+
+pub async fn index() -> laravel::Result<View> {
+    let topics = visible().await?;
     Ok(view("blog::topics", data! { topics }))
 }
 

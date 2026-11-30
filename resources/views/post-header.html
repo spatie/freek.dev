@@ -1,0 +1,14 @@
+<div class="mb-5" style="height:6px;background-color:{{ post.theme }};box-shadow:0 3px 0 {{ post.theme }}dd,0 3px 0 #000"></div>
+<header class="mb-6">
+  <{{ heading }} class="max-w-lg text-2xl md:text-3xl font-extrabold leading-tight text-balance {{ 'mb-1' if show_original_context else 'mb-2' }}">
+    {% if post_url %}<a href="{{ post_url }}"{% if post_url != post.path %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ post.title }}</a>{% else %}{{ post.title }}{% endif %}
+    {% if post.original and show_original_context %}<span class="text-[13px] font-medium text-gray-500 border border-gray-200 rounded-full px-2.5 py-1 align-middle ml-1">original</span>{% endif %}
+  </{{ heading }}>
+  <p class="text-sm text-gray-700">
+    <a href="{{ post.path }}">{% if post.published_at %}<time datetime="{{ post.published_at }}">{{ post.date }}</time>{% else %}This post has not been published yet{% endif %}</a>
+    {% if post.external_url and not archived|default(false) %} – <a href="{{ post.external_url }}" target="_blank" rel="noopener noreferrer">{{ post.external_host }}</a>{% elif post.original %}{% if show_original_context %} by Freek Van der Herten{% endif %} – {{ post.reading_time }} minute read{% endif %}
+  </p>
+  {% if show_tags and post.tags %}
+  <div class="flex flex-wrap gap-1.5 mt-2 max-w-lg">{% for tag in post.tags %}<a href="/tags/{{ tag.slug }}" class="bg-gray-50 rounded-md px-2.5 py-1 text-[13px] text-gray-500 hover:bg-gray-100 hover:text-black transition-colors">{{ tag.name }}</a>{% endfor %}</div>
+  {% endif %}
+</header>

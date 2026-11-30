@@ -1,4 +1,4 @@
-<ul class="text-gray-700 mb-6">
+<ul class="text-gray-700 mb-2 md:mb-6">
 {% for href, label in [('/', 'Home'),('/originals','Originals'),('/topics','Topics'),('/community','Community'),('/archive','Archive'),('/newsletter','Newsletter'),('/speaking','Speaking'),('/music','Music'),('/uses','Uses'),('/about','About')] %}
 <li{% if href in ['/newsletter','/speaking'] %} class="mt-4"{% endif %}><a href="{{ href }}"{% if path|default('') == href %} aria-current="page" class="font-bold text-black"{% endif %}>{{ label }}</a></li>
 {% endfor %}

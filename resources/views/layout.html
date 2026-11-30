@@ -19,7 +19,7 @@
         <figure class="w-12 inline-block mb-1 md:mb-0 md:mr-3">
           <a href="/" title="Freek.dev">
             <svg class="w-full" viewBox="0 0 285 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Freek.dev logotype">
-              <g fill="none" fill-rule="evenodd"><path fill="#FFF" d="M15 15h240v255H15z"/><path d="M270 15h15v285H15v-15H0V0h270v15zM15 15v255h240V15H15z" fill="#000"/><path class="gameboy-screen" fill="#D8D8D8" d="M60 60h150v90H60z"/><path fill="#000" d="M45 45h183v120H45V45zm15 15v90h150V60H60z"/><path class="gameboy-dpad" fill="#000" d="M57.5 207v-17.5h20V207H95v20H77.5v17.5h-20V227H40v-20z"/><rect class="gameboy-btn-b" fill="#000" x="145" y="205" width="25" height="25"/><rect class="gameboy-btn-a" fill="#000" x="190" y="205" width="25" height="25"/></g>
+              <g fill="none" fill-rule="evenodd"><path fill="#FFF" d="M15 15h240v255H15z"/><path d="M270 15h15v285H15v-15H0V0h270v15zM15 15v255h240V15H15z" fill="#000"/><path class="gameboy-screen" fill="#D8D8D8" d="M60 60h150v90H60z"/><defs><clipPath id="screen-clip"><rect x="60" y="60" width="150" height="90"/></clipPath></defs><g clip-path="url(#screen-clip)"><rect class="gameboy-scanline" x="60" y="40" width="150" height="20" fill="rgba(255,255,255,0.3)"/></g><path fill="#000" d="M45 45h183v120H45V45zm15 15v90h150V60H60z"/><path class="gameboy-dpad" fill="#000" d="M57.5 207v-17.5h20V207H95v20H77.5v17.5h-20V227H40v-20z"/><rect class="gameboy-btn-b" fill="#000" x="145" y="205" width="25" height="25"/><rect class="gameboy-btn-a" fill="#000" x="190" y="205" width="25" height="25"/></g>
             </svg>
           </a>
         </figure>
@@ -32,16 +32,22 @@
       </nav>
     </header>
     <div class="md:flex pb-12">
-      <nav aria-label="Primary navigation" class="hidden md:block w-1/4 lg:w-1/5 text-right leading-loose"><div class="border-r border-gray-200 px-8 mb-16">{% include 'blog::navigation' %}</div></nav>
+      <nav aria-label="Primary navigation" class="hidden md:block w-1/4 lg:w-1/5 text-right leading-loose"><div class="border-r border-gray-200 px-8 mb-16">{% include 'blog::navigation' %}<div class="mt-4"><a href="https://x.com/freekmurze" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center -m-3 p-3 text-xs text-gray-700 hover:text-black transition-colors" title="Follow on X" aria-label="Follow on X">{% include 'blog::x-icon' %}</a></div></div></nav>
       <main id="main" tabindex="-1" class="flex-1 min-w-0 px-4 md:px-12 lg:pl-12 lg:pr-8 focus:outline-none">
-        <div class="min-[1140px]:grid min-[1140px]:grid-cols-[minmax(0,560px)_220px] min-[1140px]:gap-12">
-          <div class="min-w-0 max-w-[560px]">{% block content %}{% endblock %}</div>
+        <div{% if not wide|default(false) %} class="min-[1140px]:grid min-[1140px]:grid-cols-[minmax(0,560px)_220px] min-[1140px]:gap-12"{% endif %}>
+          <div{% if not wide|default(false) %} class="min-w-0 max-w-[560px]"{% endif %}>{% block content %}{% endblock %}</div>
+          {% if not wide|default(false) %}
           <aside data-no-index class="hidden min-[1140px]:block">
-            <img src="/images/avatar.webp" alt="Freek Van der Herten" width="128" height="128" class="w-32 h-32 rounded-full object-cover mb-3 ring-1 ring-black/10">
-            <p class="text-[13px] leading-relaxed text-gray-500">I'm a Laravel developer at <a href="https://spatie.be" class="text-gray-700 underline decoration-gray-300">Spatie</a> and Oh Dear. I maintain <a href="https://spatie.be/open-source" class="text-gray-700 underline decoration-gray-300">300+ open source packages</a> for the Laravel community.</p>
-            <a href="https://x.com/freekmurze" class="inline-flex mt-3 text-[12px] text-gray-500">Follow on X</a>
+            <div class="space-y-8 h-full">
+            <div>
+              <img src="/images/avatar.webp" alt="Freek Van der Herten" width="128" height="128" class="w-32 h-32 rounded-full object-cover mb-3 ring-1 ring-black/10">
+              <p class="text-[13px] leading-relaxed text-gray-500">I'm a Laravel developer at <a href="https://spatie.be" target="_blank" rel="noopener noreferrer" class="text-gray-700 hover:text-black transition-colors underline decoration-gray-300 hover:decoration-black">Spatie</a> and <a href="https://ohdear.app?utm_source=freek.dev&amp;utm_medium=referral&amp;utm_campaign=bio" target="_blank" rel="noopener noreferrer" class="text-gray-700 hover:text-black transition-colors underline decoration-gray-300 hover:decoration-black">Oh Dear</a>. I maintain <a href="https://spatie.be/open-source" target="_blank" rel="noopener noreferrer" class="text-gray-700 hover:text-black transition-colors underline decoration-gray-300 hover:decoration-black">300+ open source packages</a> for the Laravel community.</p>
+              <a href="https://x.com/freekmurze" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 mt-3 text-[12px] text-gray-500 hover:text-black transition-colors">{% include 'blog::x-icon' %} Follow on X</a>
+            </div>
             {% block sidebar %}{% endblock %}
+            </div>
           </aside>
+          {% endif %}
         </div>
       </main>
     </div>
