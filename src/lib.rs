@@ -3,6 +3,7 @@ use laravel::{Application, foundation::ApplicationBuilder};
 mod auth;
 mod community;
 mod content;
+pub mod edge_cache;
 mod feeds;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
@@ -44,6 +45,15 @@ pub fn application() -> ApplicationBuilder {
             config.set(newsletter::NewsletterConfig {
                 email_list_uuid: env.get("MAILCOACH_EMAIL_LIST_UUID").unwrap_or_default(),
             });
+            config.set(edge_cache::EdgeCacheConfig {
+                cloud_token: env.get("LARAVEL_CLOUD_PURGE_TOKEN").unwrap_or_default(),
+                cloud_environment: env
+                    .get("LARAVEL_CLOUD_ENVIRONMENT_ID")
+                    .or_else(|| env.get("LARAVEL_CLOUD_ENV_UUID"))
+                    .unwrap_or_default(),
+                cloudflare_token: env.get("CLOUDFLARE_API_TOKEN").unwrap_or_default(),
+                cloudflare_zone: env.get("CLOUDFLARE_ZONE_ID").unwrap_or_default(),
+            });
             if let Some(endpoint) = env.get::<String>("MAILCOACH_API_ENDPOINT") {
                 let mut mailcoach = config
                     .section::<spatie_mailcoach_sdk::MailcoachConfig>()
@@ -70,6 +80,7 @@ pub fn application() -> ApplicationBuilder {
                 commands.add::<fixtures::cloud_command>();
             }
             commands.add::<search::crawl>();
+            commands.add::<newsletter::sync_campaigns>();
         })
         .with_views(|views, _| {
             views.namespace("blog", laravel::embed!("resources/views"));

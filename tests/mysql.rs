@@ -19,6 +19,8 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     let parsed = url::Url::parse(&url).unwrap();
     assert_eq!(parsed.host_str(), Some("127.0.0.1"));
     assert!(parsed.path().starts_with("/freek_migration_test"));
+    let mailcoach = wiremock::MockServer::start().await;
+    let endpoint = mailcoach.uri();
     let app = freek_dev::application()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_config(move |config, _| {
@@ -27,6 +29,11 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
             config.session.driver = laravel::config::session::Driver::Database;
             config.queue.default = "database".into();
             config.mail.default = "log".into();
+            config.set(spatie_mailcoach_sdk::MailcoachConfig {
+                api_token: "fixture-token".into(),
+                endpoint,
+            });
+            config.set(freek_dev::edge_cache::EdgeCacheConfig::default());
             config.database.default = "test".into();
             config
                 .database
@@ -287,6 +294,46 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .await
         .assert_successful();
     app.scope(async || {
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
+        assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path},
+    };
+    Mock::given(method("GET"))
+        .and(path("/api/campaigns"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "data":[{"uuid":"mysql-newsletter","name":"freek.dev newsletter #123","status":"sent","sent_at":"2026-02-01T12:00:00Z"}],
+            "links":{"next":null},"meta":{"current_page":1,"total":1}
+        })))
+        .expect(2).mount(&mailcoach).await;
+    Mock::given(method("GET"))
+        .and(path("/api/campaigns/mysql-newsletter"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "data":{"uuid":"mysql-newsletter","name":"freek.dev newsletter #123","status":"sent","webview_html":"<p>MySQL newsletter fixture</p>"}
+        })))
+        .expect(1).mount(&mailcoach).await;
+    app.command("newsletter:sync-campaigns")
+        .await
+        .assert_successful();
+    app.get("/newsletter/archive/freekdev-newsletter-123")
+        .await
+        .assert_ok()
+        .assert_see("MySQL newsletter fixture")
+        .assert_see("Sun, Feb 1, 2026 at 1:00 PM");
+    app.command("newsletter:sync-campaigns")
+        .await
+        .assert_successful();
+    app.command("queue:work database --stop-when-empty --max-time=10")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        assert_eq!(laravel::db::table("newsletter_campaigns").count().await?, 1);
         assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
         assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
         Ok::<_, laravel::Error>(())
