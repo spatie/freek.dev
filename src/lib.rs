@@ -12,6 +12,7 @@ mod newsletter;
 mod newsletter_draft;
 mod pages;
 mod passwords;
+pub mod popular;
 mod posts;
 mod redirects;
 mod registration;
@@ -32,6 +33,13 @@ pub fn application() -> ApplicationBuilder {
             config.session.cookie = "freekdev_rust_session".into();
             config.session.files = "storage/framework/rust-sessions".into();
             config.session.table = "rust_sessions".into();
+            // Native cache values and expiration timestamps are not PHP cache records.
+            for store in config.cache.stores.values_mut() {
+                if let laravel::config::cache::StoreConfig::Database(store) = store {
+                    store.table = "rust_cache".into();
+                    store.lock_table = "rust_cache_locks".into();
+                }
+            }
             // PHP job payloads and integer dates are not native queue records.
             for connection in config.queue.connections.values_mut() {
                 if let laravel::config::queue::ConnectionConfig::Database(connection) = connection {
@@ -56,6 +64,17 @@ pub fn application() -> ApplicationBuilder {
                 mailcoach = mailcoach.api_base_url(domain);
             }
             config.mail.add_mailer("mailcoach", mailcoach);
+            config.set(popular::AnalyticsConfig {
+                property_id: env.get("ANALYTICS_PROPERTY_ID").unwrap_or_default(),
+                credentials: env
+                    .get::<String>("ANALYTICS_SERVICE_ACCOUNT_CREDENTIALS")
+                    .filter(|value| !value.is_empty()),
+                credentials_path: env
+                    .get("ANALYTICS_SERVICE_ACCOUNT_PATH")
+                    .unwrap_or_else(|| {
+                        "storage/app/analytics/service-account-credentials.json".into()
+                    }),
+            });
             config.set(edge_cache::EdgeCacheConfig {
                 cloud_token: env.get("LARAVEL_CLOUD_PURGE_TOKEN").unwrap_or_default(),
                 cloud_environment: env
@@ -78,7 +97,12 @@ pub fn application() -> ApplicationBuilder {
             providers.add(spatie_suspicious_login::SuspiciousLogin::default());
             providers.add(spatie_mailcoach_sdk::MailcoachServiceProvider);
         })
-        .with_services(|services| spatie_mailcoach_mailer::register(services.mail()))
+        .with_services(|services| {
+            spatie_mailcoach_mailer::register(services.mail());
+            services.singleton(|app| async move {
+                popular::client(app.config().section::<popular::AnalyticsConfig>())
+            });
+        })
         .with_middleware(|middleware, _| {
             middleware.append(redirects::LegacyRedirects);
             middleware.web(|web| {
@@ -94,6 +118,7 @@ pub fn application() -> ApplicationBuilder {
             commands.add::<search::crawl>();
             commands.add::<newsletter::sync_campaigns>();
             commands.add::<newsletter_draft::generate>();
+            commands.add::<popular::refresh_command>();
         })
         .with_views(|views, _| {
             views.namespace("blog", laravel::embed!("resources/views"));

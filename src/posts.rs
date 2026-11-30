@@ -104,10 +104,19 @@ pub async fn index(Query(query): Query<Listing>, request: Request) -> laravel::R
     let has_more = posts.len() > page_size as usize;
     posts.truncate(page_size as usize);
     let posts = articles(posts).await?;
+    let popular_posts: Vec<_> = if request.path() == "/" && page == 1 {
+        crate::popular::posts(8)
+            .await?
+            .into_iter()
+            .map(|post| serde_json::json!({"title":post.title,"path":post.path()}))
+            .collect()
+    } else {
+        Vec::new()
+    };
     Ok(Response::new(
         view(
             "blog::home",
-            data! { posts, page, has_more, originals, title, path => request.path() },
+            data! { posts, popular_posts, page, has_more, originals, title, path => request.path() },
         )
         .render()?,
     )

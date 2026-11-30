@@ -6,6 +6,8 @@ use spatie_tags::{HasTags, Tags};
 
 use crate::models::Post;
 
+#[path = "../database/migrations/2026_11_30_000003_create_rust_cache.rs"]
+mod native_cache;
 #[path = "../database/migrations/2026_11_30_000002_create_native_package_storage.rs"]
 mod native_packages;
 #[path = "../database/migrations/2026_11_30_000001_create_rust_queues.rs"]
@@ -17,6 +19,7 @@ async fn migrate_storage(connection: db::AnyConnection) -> laravel::Result<()> {
     let mut transaction = connection.begin().await?;
     native_sessions::migrate(&mut transaction).await?;
     native_queue::migrate(&mut transaction).await?;
+    native_cache::migrate(&mut transaction).await?;
     transaction.commit().await?;
     native_packages::migrate(&connection).await?;
     Ok(())

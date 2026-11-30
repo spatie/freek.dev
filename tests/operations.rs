@@ -605,3 +605,182 @@ async fn password_reset_mail_uses_configured_mailcoach_and_worker_failure_policy
         }
     }
 }
+
+#[tokio::test]
+async fn popular_posts_aggregate_url_variants_and_keep_last_good_rank_until_expiry() {
+    use laravel::model::create;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"access_token":"synthetic-bearer","expires_in":3600,"token_type":"Bearer"}),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let reports = Arc::new(AtomicUsize::new(0));
+    let count = reports.clone();
+    Mock::given(method("POST")).and(path("/v1beta/properties/123456:runReport"))
+        .respond_with(move |request: &wiremock::Request| {
+            assert_eq!(request.headers["authorization"], "Bearer synthetic-bearer");
+            let payload: serde_json::Value = request.body_json().unwrap();
+            assert_eq!(payload["limit"], "200");
+            assert_eq!(payload["dateRanges"][0]["startDate"], "2026-10-31");
+            assert_eq!(payload["dateRanges"][0]["endDate"], "2026-11-30");
+            let rows = match count.fetch_add(1, Ordering::SeqCst) {
+                0 => vec![
+                    ("freek.dev/2-other", "90"),
+                    ("https://freek.dev/1-old-name?ref=old", "60"),
+                    ("https://freek.dev/1-current-name?ref=new", "50"),
+                    ("https://freek.dev/3-draft", "999"),
+                    ("https://freek.dev/4-archived", "888"),
+                    ("https://freek.dev/999-missing", "777"),
+                    ("https://freek.dev/topics/123-not-a-post", "666"),
+                ],
+                1 => Vec::new(),
+                _ => return ResponseTemplate::new(503).set_body_json(json!({"error":{"code":503,"status":"UNAVAILABLE","message":"Fixture report unavailable"}})),
+            };
+            ResponseTemplate::new(200).set_body_json(json!({
+                "dimensionHeaders":[{"name":"pageTitle"},{"name":"fullPageUrl"}],
+                "metricHeaders":[{"name":"screenPageViews","type":"TYPE_INTEGER"}],
+                "rowCount":rows.len(),
+                "rows":rows.iter().map(|(url,views)| json!({"dimensionValues":[{"value":"Fixture GA title"},{"value":url}],"metricValues":[{"value":views}]})).collect::<Vec<_>>()
+            }))
+        }).expect(3).mount(&server).await;
+    let credentials = json!({
+        "type":"service_account", "client_email":"analytics-fixture@example.invalid",
+        "private_key":include_str!("fixtures/analytics-test.pem"),"private_key_id":"synthetic-test-key",
+        "token_uri":format!("{}/token",server.uri()),"project_id":"synthetic-project"
+    });
+    let client = spatie_analytics::Analytics::from_service_account_json(
+        spatie_analytics::Config::new("123456")
+            .unwrap()
+            .endpoint(&server.uri())
+            .unwrap(),
+        &credentials.to_string(),
+    )
+    .unwrap();
+    let errors = Arc::new(Mutex::new(Vec::new()));
+    let captured = errors.clone();
+    let app = freek_dev::application()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_services(move |services| {
+            services.instance(client.clone());
+        })
+        .with_errors(move |errors, _| {
+            errors.report_all(move |error| captured.lock().unwrap().push(error.to_string()));
+        })
+        .with_config(|config, _| {
+            config.app.url = "http://localhost".into();
+            config.queue.default = "database".into();
+            config.cache.default = "database".into();
+            let mut connection = ConnectionConfig::new("sqlite::memory:");
+            connection.max_connections = 1;
+            config.database.default = "test".into();
+            config.database.add_connection("test", connection);
+            config.set(freek_dev::edge_cache::EdgeCacheConfig::default());
+        })
+        .create();
+    // Brussels is already on November 30 while UTC is still on November 29.
+    app.travel_to(
+        "2026-11-29T23:30:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    app.scope(async || {
+        freek_dev::fixtures::schema().await?;
+        for (id, title) in [
+            (1_i64, "Combined winner"),
+            (2, "Single runner-up"),
+            (3, "Private fixture"),
+            (4, "Archived fixture"),
+        ] {
+            create!(freek_dev::models::Post {
+                id,
+                title,
+                slug: format!("rank-{id}"),
+                published: id != 3,
+                archived: id == 4,
+                original_content: true,
+                preview_secret: "fixture",
+                publish_date: "2026-11-20T12:00:00".parse::<laravel::time::civil::DateTime>()?,
+            })
+            .await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_dont_see("Popular articles");
+    app.command("analytics:refresh-popular")
+        .await
+        .assert_successful();
+    assert_eq!(reports.load(Ordering::SeqCst), 1);
+    let response = app.get("/").await;
+    response.assert_ok().assert_see("Popular articles");
+    let document = scraper::Html::parse_document(&response.text());
+    let titles: Vec<_> = document
+        .select(
+            &scraper::Selector::parse("section[aria-labelledby=popular-articles-heading] li a")
+                .unwrap(),
+        )
+        .map(|a| a.text().collect::<String>())
+        .collect();
+    assert_eq!(titles, ["Combined winner", "Single runner-up"]);
+    app.get("/?page=2")
+        .await
+        .assert_ok()
+        .assert_dont_see("Popular articles");
+    app.get("/originals")
+        .await
+        .assert_ok()
+        .assert_dont_see("Popular articles");
+    // A warm report is reused. An empty report and later provider failure must not replace IDs.
+    app.command("analytics:refresh-popular")
+        .await
+        .assert_successful();
+    assert_eq!(reports.load(Ordering::SeqCst), 1);
+    for _ in 0..2 {
+        app.travel(std::time::Duration::from_secs(3601));
+        app.scope(async || freek_dev::popular::FetchPopularPosts.dispatch().await)
+            .await
+            .unwrap();
+        app.command("queue:work database --stop-when-empty --max-time=10")
+            .await
+            .assert_successful();
+        app.scope(async || {
+            assert_eq!(
+                freek_dev::popular::posts(1)
+                    .await?
+                    .iter()
+                    .map(|post| post.id)
+                    .collect::<Vec<_>>(),
+                [1]
+            );
+            assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+    }
+    assert!(
+        errors
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|error| error.contains("503"))
+    );
+    app.travel(std::time::Duration::from_secs(23 * 3600));
+    app.scope(async || {
+        assert!(freek_dev::popular::posts(8).await?.is_empty());
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}

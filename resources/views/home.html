@@ -17,3 +17,14 @@
 {% if has_more %}<a href="?page={{ page + 1 }}" rel="next">Older posts →</a>{% endif %}
 </nav>
 {% endblock %}
+{% block sidebar %}
+{% if popular_posts|default([]) %}
+<section class="mt-8" aria-labelledby="popular-articles-heading">
+  <h2 id="popular-articles-heading" class="text-[12px] font-medium uppercase tracking-widest text-gray-500 mb-4">Popular articles</h2>
+  <ul class="space-y-2.5">
+  {% for post in popular_posts %}<li><a href="{{ post.path }}" class="text-[13px] leading-snug text-gray-600 hover:text-black transition-colors">{{ post.title }}</a></li>{% endfor %}
+  </ul>
+  <p class="mt-4"><a href="/originals" class="text-[12px] text-gray-500 hover:text-black transition-colors">Browse all originals →</a></p>
+</section>
+{% endif %}
+{% endblock %}

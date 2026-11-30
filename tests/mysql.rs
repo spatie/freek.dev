@@ -26,6 +26,41 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .expect(3)
         .mount(&mailcoach)
         .await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/token"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token":"synthetic-bearer", "expires_in":3600, "token_type":"Bearer"
+            })),
+        )
+        .expect(1)
+        .mount(&mailcoach)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/v1beta/properties/123456:runReport"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "dimensionHeaders":[{"name":"pageTitle"},{"name":"fullPageUrl"}],
+            "metricHeaders":[{"name":"screenPageViews","type":"TYPE_INTEGER"}],
+            "rowCount":1,
+            "rows":[{"dimensionValues":[{"value":"MySQL fixture"},{"value":"freek.dev/1-mysql-fixture"}],"metricValues":[{"value":"42"}]}]
+        })))
+        .expect(1)
+        .mount(&mailcoach)
+        .await;
+    let credentials = serde_json::json!({
+        "type":"service_account", "client_email":"analytics-fixture@example.invalid",
+        "private_key":include_str!("fixtures/analytics-test.pem"), "private_key_id":"synthetic-test-key",
+        "token_uri":format!("{}/token", mailcoach.uri()), "project_id":"synthetic-project"
+    });
+    let analytics = spatie_analytics::Analytics::from_service_account_json(
+        spatie_analytics::Config::new("123456")
+            .unwrap()
+            .endpoint(&mailcoach.uri())
+            .unwrap(),
+        &credentials.to_string(),
+    )
+    .unwrap();
+    let web_database_url = url.clone();
     let endpoint = mailcoach.uri();
     let app = freek_dev::application()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
@@ -33,11 +68,15 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .with_env("MAIL_MAILER", "mailcoach")
         .with_env("MAILCOACH_DOMAIN", mailcoach.uri())
         .with_env("MAILCOACH_TOKEN", "transactional-fixture-token")
+        .with_services(move |services| {
+            services.instance(analytics.clone());
+        })
         .with_config(move |config, _| {
             config.app.url = "http://localhost".into();
             config.app.key = Some("base64:eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=".into());
             config.session.driver = laravel::config::session::Driver::Database;
             config.queue.default = "database".into();
+            config.cache.default = "database".into();
             config.set(spatie_mailcoach_sdk::MailcoachConfig {
                 api_token: "fixture-token".into(),
                 endpoint,
@@ -93,6 +132,65 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     // Upgrade the first Cloud checkpoint's unrecorded native tables without resetting data.
     app.command("migrate --force").await.assert_successful();
     app.command("migrate --force").await.assert_successful();
+    app.scope(async || {
+        laravel::db::table("cache")
+            .insert(laravel::db::values! {
+                key: "php-cache-sentinel", value: "PHP-only payload", expiration: 2000000000_i64,
+            })
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    let web = freek_dev::application()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_config(move |config, _| {
+            config.app.url = "http://localhost".into();
+            config.cache.default = "database".into();
+            config.database.default = "test".into();
+            config
+                .database
+                .add_connection("test", ConnectionConfig::new(&web_database_url));
+        })
+        .create();
+    web.get("/")
+        .await
+        .assert_ok()
+        .assert_dont_see("Popular articles");
+    app.scope(async || freek_dev::popular::FetchPopularPosts.dispatch().await)
+        .await
+        .unwrap();
+    app.command("queue:work database --stop-when-empty --max-time=10")
+        .await
+        .assert_successful();
+    web.get("/")
+        .await
+        .assert_ok()
+        .assert_see("Popular articles")
+        .assert_see("MySQL fixture");
+    web.scope(async || {
+        assert_eq!(
+            freek_dev::popular::posts(8)
+                .await?
+                .iter()
+                .map(|post| post.id)
+                .collect::<Vec<_>>(),
+            [1]
+        );
+        let lock = laravel::cache::lock("analytics-fixture", std::time::Duration::from_secs(10))?;
+        assert!(lock.acquire().await?);
+        assert!(lock.release().await?);
+        assert_eq!(
+            laravel::db::table("cache")
+                .filter(laravel::db::col("key").eq("php-cache-sentinel"))
+                .value::<Vec<u8>>("value")
+                .await?,
+            Some(b"PHP-only payload".to_vec())
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
     app.get("/").await.assert_ok().assert_see("MySQL fixture");
     app.get("/topics").await.assert_ok().assert_see("1 posts");
     app.get("/tags/php")
