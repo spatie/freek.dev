@@ -1,0 +1,19 @@
+{% extends 'blog::layout' %}
+{% block content %}
+{% if title|default('') %}<h1 class="text-3xl font-extrabold mb-12">{{ title }}</h1>{% elif originals %}<h1 class="text-3xl font-extrabold mb-12">Originals</h1>{% endif %}
+{% for post in posts %}
+<article class="mb-12 md:mb-24{% if not post.original %} opacity-80{% endif %}">
+  <div class="mb-5" style="height:6px;background:{{ post.theme }};box-shadow:0 3px 0 #000"></div>
+  <header class="mb-6">
+    <h2 class="max-w-lg text-2xl md:text-3xl font-extrabold leading-tight text-balance mb-1"><a href="{{ post.external_url or post.path }}">{{ post.title }}</a>{% if post.original and not originals %} <span class="text-[13px] font-medium text-gray-500 border border-gray-200 rounded-full px-2.5 py-1 align-middle ml-1">original</span>{% endif %}</h2>
+    <p class="text-sm text-gray-700"><a href="{{ post.path }}"><time>{{ post.date }}</time></a>{% if post.original %} by Freek Van der Herten{% endif %}</p>
+  </header>
+  <div class="markup leading-relaxed text-pretty">{{ post.html|safe }}</div>
+  <p class="mt-6 post-read-more text-gray-700"><a href="{{ post.external_url or post.path }}">Read more →</a></p>
+</article>
+{% else %}<p>No posts have been published yet.</p>{% endfor %}
+<nav aria-label="Pagination" class="flex justify-between mb-12">
+{% if page > 1 %}<a href="?page={{ page - 1 }}" rel="prev">← Newer posts</a>{% endif %}
+{% if has_more %}<a href="?page={{ page + 1 }}" rel="next">Older posts →</a>{% endif %}
+</nav>
+{% endblock %}

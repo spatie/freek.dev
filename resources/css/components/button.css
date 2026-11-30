@@ -1,0 +1,7 @@
+.button {
+    @apply inline-flex items-center rounded-md bg-gray-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-400 disabled:cursor-wait disabled:bg-gray-500;
+}
+
+.button-gray {
+    @apply bg-gray-500 font-semibold border-gray-700;
+}

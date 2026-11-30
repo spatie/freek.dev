@@ -1,0 +1,2 @@
+{% extends 'blog::layout' %}
+{% block content %}<h1 class="text-3xl font-extrabold mb-8">Topics</h1><ul class="space-y-3">{% for topic in topics %}<li><a href="/topics/{{ topic.slug }}" class="link">{{ topic.name }}</a> <span class="text-sm text-gray-500">{{ topic.count }} posts</span></li>{% else %}<li>No topics yet.</li>{% endfor %}</ul>{% endblock %}

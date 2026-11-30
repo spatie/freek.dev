@@ -1,0 +1,16 @@
+{% extends 'blog::layout' %}
+{% block title %}Submit a link - Freek.dev{% endblock %}
+{% block content %}
+<h2 class="text-xl font-bold mb-6">Submit a link</h2>
+<p class="text-sm text-gray-600 mb-8">After submitting, I'll review the link. If it's a good fit for the community, I'll publish it and you'll get notified by email.</p>
+<form method="post" action="/community/link/create" class="max-w-sm">
+  {{ csrf_field() }}
+  {% for name, label, type in [('title','Title','text'),('url','URL','url')] %}
+  <div class="mb-5"><label for="{{ name }}" class="block text-sm font-medium mb-1.5">{{ label }}</label>
+    <input id="{{ name }}" name="{{ name }}" type="{{ type }}" required{% if name == 'title' %} maxlength="255"{% endif %} value="{{ old(name, '') }}"{% if error(name) %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
+    {% if error(name) %}<p id="{{ name }}-error" role="alert" class="text-sm text-red-800 mt-2">{{ error(name) }}</p>{% endif %}
+  </div>{% endfor %}
+  <div class="mb-5"><label for="text" class="block text-sm font-medium mb-1.5">Description</label><textarea id="text" name="text" rows="3" placeholder="Describe the content in one or two sentences. You can use markdown.">{{ old('text', '') }}</textarea></div>
+  <button class="button" type="submit">Submit link</button>
+</form>
+{% endblock %}

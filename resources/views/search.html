@@ -1,0 +1,11 @@
+{% extends 'blog::layout' %}
+{% block content %}
+<h1 class="text-3xl font-extrabold mb-8">Search</h1>
+<form method="get" action="/search" class="mb-8">
+  <label for="query" class="block text-sm font-medium mb-2">Search posts</label>
+  <div class="flex gap-2"><input id="query" name="query" type="search" value="{{ query }}" class="form-input block w-full min-w-0" placeholder="Search 2000+ posts…"><button class="button" type="submit">Search</button></div>
+</form>
+{% if query %}
+<ul>{% for post in posts %}<li class="mb-5 pb-5 border-b border-gray-100"><a href="{{ post.path }}" class="font-bold leading-tight hover:underline">{{ post.title }}</a>{% if post.original %} <span class="text-xs text-gray-500">original</span>{% endif %}<p class="text-xs text-gray-500 mt-2">{{ post.date }}</p></li>{% else %}<li>No posts found for “{{ query }}”.</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

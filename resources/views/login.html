@@ -1,0 +1,14 @@
+{% extends 'blog::layout' %}
+{% block title %}Login - Freek.dev{% endblock %}
+{% block content %}
+<h1 class="text-3xl font-extrabold mb-8">Login</h1>
+<form method="post" action="/login" class="max-w-sm">
+  {{ csrf_field() }}
+  {% if errors %}<div role="alert" class="mb-6 text-red-800">{% for field, messages in errors|items %}{% for message in messages %}<p>{{ message }}</p>{% endfor %}{% endfor %}</div>{% endif %}
+  <div class="mb-5"><label for="email" class="block text-sm font-medium mb-1.5">Email address</label><input id="email" name="email" type="email" autocomplete="username" required value="{{ old('email', '') }}"></div>
+  <div class="mb-5"><label for="password" class="block text-sm font-medium mb-1.5">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+  <label class="flex items-center gap-2 mb-5"><input type="checkbox" name="remember" value="true"> Remember me</label>
+  <button class="button" type="submit">Login</button>
+  <a class="link text-sm ml-3" href="/password/reset">Forgot your password?</a>
+</form>
+{% endblock %}

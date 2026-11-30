@@ -1,0 +1,160 @@
+use laravel::console::Console;
+use laravel::db;
+use laravel::model::create;
+use laravel::time::Timestamp;
+use spatie_tags::{HasTags, Tags};
+
+use crate::models::Post;
+
+mod queue {
+    laravel::queue::tables!();
+}
+
+pub async fn schema() -> laravel::Result<()> {
+    let connection = db::default_connection()?;
+    connection
+        .schema()
+        .create("posts", |table| {
+            table.id();
+            table.string("title");
+            table.string("slug");
+            table.text("text").nullable();
+            table.text("html").nullable();
+            table.timestamp("publish_date").nullable();
+            table.boolean("published").default(false);
+            table.boolean("archived").default(false);
+            table.boolean("original_content").default(false);
+            table.string("external_url").nullable();
+            table.string("shared_tweet_url").nullable();
+            table.text("shared_tweet_text").nullable();
+            table.string("shared_tweet_author").nullable();
+            table.string("series_slug").nullable();
+            table.json("related_post_ids").nullable();
+            table.string("preview_secret");
+            table.timestamps();
+        })
+        .await?;
+    connection
+        .schema()
+        .create("users", |table| {
+            table.id();
+            table.string("name");
+            table.string("email").unique();
+            table.string("password");
+            table.remember_token();
+            table.boolean("admin").default(false);
+            table.string("twitter_handle").nullable();
+            table.timestamp("email_verified_at").nullable();
+            table.timestamps();
+        })
+        .await?;
+    connection
+        .schema()
+        .create("links", |table| {
+            table.id();
+            table.big_integer("user_id");
+            table.string("title");
+            table.string("slug");
+            table.text("text").nullable();
+            table.text("url");
+            table.string("status").default("pending");
+            table.timestamp("publish_date").nullable();
+            table.timestamps();
+        })
+        .await?;
+    connection
+        .schema()
+        .create("newsletter_campaigns", |table| {
+            table.id();
+            table.string("mailcoach_uuid").unique();
+            table.string("name");
+            table.string("slug").unique();
+            table.integer("edition_number");
+            table.text("web_view_html");
+            table.timestamp("sent_at");
+            table.timestamps();
+        })
+        .await?;
+    let mut transaction = connection.begin().await?;
+    queue::migrate(&mut transaction).await?;
+    spatie_tags::migrate(&mut transaction).await?;
+    spatie_suspicious_login::migrate(&mut transaction).await?;
+    transaction.commit().await?;
+    connection
+        .schema()
+        .create("redirects", |table| {
+            table.id();
+            table.string("old_url");
+            table.string("new_url");
+            table.timestamps();
+        })
+        .await?;
+    spatie_site_search::SiteSearch::new(connection, "freek")?
+        .migrate()
+        .await?;
+    Ok(())
+}
+
+#[laravel::console::command("fixtures:create")]
+pub async fn fixture_command(console: &mut Console) -> laravel::Result<()> {
+    laravel::abort_unless(laravel::config().app.env.is_local(), 403)?;
+    laravel::abort_unless(db::default_connection()?.driver_name() == "SQLite", 403)?;
+    schema().await?;
+    let password = laravel::hash::PasswordHash::from(
+        "$2y$04$nBQavgW9Ti7CyzTmo3vWFuVK7bDQVUb8vjGT4OtWEq1OG7iTXX3nq",
+    );
+    create!(crate::models::User {
+        name: "Preview reader",
+        email: "reader@example.test",
+        password,
+        email_verified_at: Timestamp::now(),
+        admin: false,
+    })
+    .await?;
+    for (id, title, original, html) in [
+        (
+            1,
+            "A better way to work with your Laravel application",
+            true,
+            "<p>This is disposable editorial content for the private migration preview. It exercises the existing blog layout without copying or reading production records.</p><h2>Keep the useful parts</h2><p>The blog brings together things learned while building applications, maintaining open source packages, and helping other developers.</p><pre><code>php artisan test</code></pre>",
+        ),
+        (
+            2,
+            "Small improvements that make a difference",
+            false,
+            "<p>A useful article from the community about making day-to-day development a little easier.</p>",
+        ),
+        (
+            3,
+            "What I learned from maintaining open source",
+            true,
+            "<p>Good tools grow from real problems. A short collection of lessons about keeping packages useful and approachable.</p>",
+        ),
+    ] {
+        create!(Post {
+            id,
+            title,
+            slug: format!("fixture-{id}"),
+            text: html,
+            html,
+            published: true,
+            archived: false,
+            original_content: original,
+            publish_date: "2026-11-30T12:00:00Z".parse::<Timestamp>()?,
+            preview_secret: "local-fixture-only",
+        })
+        .await?;
+    }
+    let tags = Tags::new("en")?;
+    for (id, names) in [
+        (1, vec!["laravel", "php"]),
+        (2, vec!["php"]),
+        (3, vec!["architecture"]),
+    ] {
+        if let Some(post) = Post::query().find(id).await? {
+            post.taggable().sync_names(&tags, &names, None).await?;
+        }
+    }
+    console.info("Created disposable SQLite fixture schema, three posts, and reader@example.test (password: fixture-password); no production migrations ran.");
+    Ok(())
+}

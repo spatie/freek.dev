@@ -1,0 +1,96 @@
+use laravel::auth::{Authenticatable, MustVerifyEmail, RememberToken};
+use laravel::hash::PasswordHash;
+use laravel::model::model;
+use laravel::time::Timestamp;
+
+#[model(morph = "App\\Models\\Post")]
+pub struct Post {
+    pub id: i64,
+    pub title: String,
+    pub slug: String,
+    pub text: Option<String>,
+    pub html: Option<String>,
+    pub publish_date: Option<Timestamp>,
+    pub published: bool,
+    pub archived: bool,
+    pub original_content: bool,
+    pub external_url: Option<String>,
+    pub shared_tweet_url: Option<String>,
+    pub shared_tweet_text: Option<String>,
+    pub shared_tweet_author: Option<String>,
+    pub series_slug: Option<String>,
+    pub related_post_ids: Option<serde_json::Value>,
+    #[serde(skip)]
+    pub preview_secret: String,
+}
+
+impl spatie_tags::HasTags for Post {}
+
+impl Post {
+    pub fn path(&self) -> String {
+        format!("/{}-{}", self.id, self.slug)
+    }
+}
+
+#[model]
+#[derive(Authenticatable, MustVerifyEmail)]
+pub struct User {
+    pub id: i64,
+    pub name: String,
+    pub email: String,
+    pub email_verified_at: Option<Timestamp>,
+    pub admin: bool,
+    pub twitter_handle: Option<String>,
+    #[serde(skip)]
+    pub password: PasswordHash,
+    #[serde(skip)]
+    pub remember_token: Option<RememberToken>,
+}
+
+#[model]
+pub struct Link {
+    pub id: i64,
+    pub user_id: i64,
+    pub title: String,
+    pub slug: String,
+    pub text: Option<String>,
+    pub url: String,
+    pub status: String,
+    pub publish_date: Option<Timestamp>,
+    pub created_at: Option<Timestamp>,
+}
+
+impl spatie_suspicious_login::LoginUser for User {
+    fn suspicious_login_email(&self) -> Option<&str> {
+        Some(&self.email)
+    }
+}
+
+impl From<&User> for laravel::mail::Address {
+    fn from(user: &User) -> Self {
+        Self::new(&user.email)
+    }
+}
+
+#[model]
+pub struct NewsletterCampaign {
+    pub id: i64,
+    pub mailcoach_uuid: String,
+    pub name: String,
+    pub slug: String,
+    pub web_view_html: String,
+    pub sent_at: Timestamp,
+    pub edition_number: i64,
+}
+
+#[model]
+pub struct NewsletterTestimonial {
+    pub id: i64,
+    pub author_name: String,
+    pub author_title: Option<String>,
+    pub author_url: Option<String>,
+    pub text: String,
+    pub is_active: bool,
+    pub sort_order: i64,
+    pub avatar_url: Option<String>,
+}

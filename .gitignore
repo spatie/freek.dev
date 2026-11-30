@@ -1,0 +1,6 @@
+/target/
+/node_modules/
+/.env
+/.amp/in/
+/storage/
+/public/build/

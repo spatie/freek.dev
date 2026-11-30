@@ -1,0 +1,8 @@
+{% if recent_originals|default([]) %}
+<div class="-mx-4 sm:mx-0 p-4 sm:p-6 md:p-8 bg-gray-100 border-b-5 border-gray-200 text-sm text-gray-700">
+  <p class="font-extrabold text-2xl leading-tight mb-4 text-black">Start here</p>
+  <p class="mb-4 text-gray-600">Some of my recent original articles to get you started.</p>
+  <ul class="space-y-3">{% for post in recent_originals %}<li><a class="font-semibold text-black hover:underline" href="{{ post.path }}">{{ post.title }}</a></li>{% endfor %}</ul>
+  <p class="mt-4"><a href="/originals" class="font-semibold">Browse all originals →</a></p>
+</div>
+{% endif %}

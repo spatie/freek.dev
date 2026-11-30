@@ -1,0 +1,2 @@
+{% extends 'blog::layout' %}
+{% block content %}<h1 class="text-3xl font-extrabold mb-8">Newsletter archive</h1><ul class="space-y-4">{% for campaign in campaigns %}<li><a class="link" href="/newsletter/archive/{{ campaign.slug }}">{{ campaign.name }}</a></li>{% else %}<li>No newsletters have been sent yet.</li>{% endfor %}</ul>{% endblock %}

@@ -1,0 +1,116 @@
+use std::sync::LazyLock;
+
+use regex::Regex;
+use scraper::Html;
+use spatie_markdown::{MarkdownRenderer, RawHtml};
+
+use crate::models::Post;
+
+pub fn editorial(markdown: &str) -> laravel::Result<String> {
+    Ok(MarkdownRenderer::new()
+        .raw_html(RawHtml::Allow)
+        .highlight_code(true)
+        .to_html(markdown)?)
+}
+
+pub fn full_html(post: &Post) -> String {
+    let mut html = tagged_html(post.html.as_deref().unwrap_or_default(), post);
+    if let Some(tweet) = &post.shared_tweet_url {
+        html.push_str(&format!("<figure class=\"tweet-card\"><p>{}</p><figcaption>{}</figcaption><a href=\"{}\" rel=\"noopener noreferrer\">Read on X ↗</a></figure>",
+            html_escape::encode_text(post.shared_tweet_text.as_deref().unwrap_or_default()),
+            html_escape::encode_text(post.shared_tweet_author.as_deref().unwrap_or_default()),
+            html_escape::encode_quoted_attribute(tweet)));
+    }
+    if !post.archived
+        && post.shared_tweet_url.is_none()
+        && let Some(url) = &post.external_url
+    {
+        let tagged = tagged_url(url, &format!("blogpost-{}-{}", post.id, post.slug));
+        html.push_str(&format!(
+            "\n\n<a href=\"{}\">Read more</a>",
+            html_escape::encode_quoted_attribute(&tagged)
+        ));
+    }
+    html
+}
+
+pub fn excerpt(post: &Post) -> laravel::Result<String> {
+    if let Some((before, _)) = post
+        .text
+        .as_deref()
+        .unwrap_or_default()
+        .split_once("<!--more-->")
+    {
+        return editorial(before);
+    }
+    let html = post.html.as_deref().unwrap_or_default();
+    if !post.original_content {
+        return Ok(html.to_owned());
+    }
+    let html = html.split("<blockquote>").next().unwrap_or_default();
+    let document = Html::parse_fragment(html);
+    let text = document.root_element().text().collect::<String>();
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut excerpt = String::new();
+    for word in text.split_whitespace() {
+        if !excerpt.is_empty() && excerpt.len() + 1 + word.len() > 300 {
+            break;
+        }
+        if !excerpt.is_empty() {
+            excerpt.push(' ');
+        }
+        excerpt.push_str(word);
+    }
+    if excerpt.len() < text.len() {
+        excerpt.push('…');
+    }
+    Ok(format!("<p>{}</p>", html_escape::encode_text(&excerpt)))
+}
+
+pub fn tagged_url(value: &str, campaign: &str) -> String {
+    let Ok(url) = url::Url::parse(value) else {
+        return value.to_owned();
+    };
+    let host = url.host_str().unwrap_or_default();
+    if !(host == "ohdear.app" || host.ends_with(".ohdear.app"))
+        || url.query_pairs().any(|(key, _)| key == "utm_source")
+    {
+        return value.to_owned();
+    }
+    let (before, fragment) = value
+        .split_once('#')
+        .map_or((value, None), |(before, fragment)| (before, Some(fragment)));
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("utm_source", "freek.dev")
+        .append_pair("utm_medium", "referral")
+        .append_pair("utm_campaign", campaign)
+        .finish();
+    format!(
+        "{before}{}{query}{}",
+        if before.contains('?') { '&' } else { '?' },
+        fragment
+            .map(|fragment| format!("#{fragment}"))
+            .unwrap_or_default()
+    )
+}
+
+pub fn tagged_html(html: &str, post: &Post) -> String {
+    static LINKS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"(?i)href=(["'])(.*?)["']"#).expect("static href regex"));
+    let campaign = format!("blogpost-{}-{}", post.id, post.slug);
+    LINKS
+        .replace_all(html, |captures: &regex::Captures<'_>| {
+            let original = html_escape::decode_html_entities(&captures[2]);
+            let tagged = tagged_url(&original, &campaign);
+            if tagged == original {
+                return captures[0].to_owned();
+            }
+            format!(
+                "href={}{}{}",
+                &captures[1],
+                html_escape::encode_quoted_attribute(&tagged),
+                &captures[1]
+            )
+        })
+        .into_owned()
+}

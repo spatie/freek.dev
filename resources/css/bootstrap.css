@@ -1,0 +1,16 @@
+
+html {
+    font-size: 17px;
+}
+
+@media (min-width: 768px) {
+    html {
+        font-size: 18px;
+    }
+}
+
+@media (min-width: 1024px) {
+    html {
+        font-size: 19px;
+    }
+}

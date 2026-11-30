@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Freek Van der Herten's blog on Laravel, PHP and AI{% endblock %}</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/build/app.css">
+  <link rel="stylesheet" href="https://cloud.typography.com/6194432/6581412/css/fonts.css">
+</head>
+<body>
+<div class="font-sans text-black antialiased">
+  <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:bg-black focus:px-4 focus:py-2 focus:text-white">Skip to content</a>
+  <div class="max-w-xl md:max-w-6xl mx-auto overflow-x-clip">
+    <header data-no-index class="mt-8 md:mt-12 mb-8 sm:mb-12 md:mb-16 px-4 md:px-8 leading-tight">
+      <div class="md:flex items-end">
+        <figure class="w-12 inline-block mb-1 md:mb-0 md:mr-3">
+          <a href="/" title="Freek.dev">
+            <svg class="w-full" viewBox="0 0 285 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Freek.dev logotype">
+              <g fill="none" fill-rule="evenodd"><path fill="#FFF" d="M15 15h240v255H15z"/><path d="M270 15h15v285H15v-15H0V0h270v15zM15 15v255h240V15H15z" fill="#000"/><path class="gameboy-screen" fill="#D8D8D8" d="M60 60h150v90H60z"/><path fill="#000" d="M45 45h183v120H45V45zm15 15v90h150V60H60z"/><path class="gameboy-dpad" fill="#000" d="M57.5 207v-17.5h20V207H95v20H77.5v17.5h-20V227H40v-20z"/><rect class="gameboy-btn-b" fill="#000" x="145" y="205" width="25" height="25"/><rect class="gameboy-btn-a" fill="#000" x="190" y="205" width="25" height="25"/></g>
+            </svg>
+          </a>
+        </figure>
+        <div><h1 class="text-lg uppercase tracking-wider font-extrabold"><a href="/">Freek.dev</a></h1><p class="text-sm font-bold text-gray-600"><a href="/">Laravel <span class="text-gray-300">/</span> PHP <span class="text-gray-300">/</span> AI</a></p></div>
+      </div>
+      <nav class="md:hidden relative" aria-label="Mobile navigation">
+        <input class="sr-only" type="checkbox" id="mobile-menu-toggle" aria-controls="mobile-menu">
+        <label for="mobile-menu-toggle" class="absolute bg-gray-700 border-b-3 border-gray-900 text-white uppercase tracking-wider font-semibold p-2 pb-1 cursor-pointer select-none" style="top:-6rem;right:0">Menu</label>
+        <div id="mobile-menu" class="mobile-menu pt-4 text-right leading-loose">{% include 'blog::navigation' %}</div>
+      </nav>
+    </header>
+    <div class="md:flex pb-12">
+      <nav aria-label="Primary navigation" class="hidden md:block w-1/4 lg:w-1/5 text-right leading-loose"><div class="border-r border-gray-200 px-8 mb-16">{% include 'blog::navigation' %}</div></nav>
+      <main id="main" tabindex="-1" class="flex-1 min-w-0 px-4 md:px-12 lg:pl-12 lg:pr-8 focus:outline-none">
+        <div class="min-[1140px]:grid min-[1140px]:grid-cols-[minmax(0,560px)_220px] min-[1140px]:gap-12">
+          <div class="min-w-0 max-w-[560px]">{% block content %}{% endblock %}</div>
+          <aside data-no-index class="hidden min-[1140px]:block">
+            <img src="/images/avatar.webp" alt="Freek Van der Herten" width="128" height="128" class="w-32 h-32 rounded-full object-cover mb-3 ring-1 ring-black/10">
+            <p class="text-[13px] leading-relaxed text-gray-500">I'm a Laravel developer at <a href="https://spatie.be" class="text-gray-700 underline decoration-gray-300">Spatie</a> and Oh Dear. I maintain <a href="https://spatie.be/open-source" class="text-gray-700 underline decoration-gray-300">300+ open source packages</a> for the Laravel community.</p>
+            <a href="https://x.com/freekmurze" class="inline-flex mt-3 text-[12px] text-gray-500">Follow on X</a>
+            {% block sidebar %}{% endblock %}
+          </aside>
+        </div>
+      </main>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,5 @@
+.hl-keyword { color: #a626a4; }
+.hl-value, .hl-number { color: #986801; }
+.hl-variable { color: #e45649; }
+.hl-comment { color: #6a737d; }
+.hl-type { color: #4078f2; }

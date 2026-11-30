@@ -1,0 +1,10 @@
+{% extends 'laravel::mail.message' %}
+{% block content %}
+<p>Hi,</p>
+<p>A link titled “<a href="{{ link.url }}">{{ link.title }}</a>” was submitted by {{ email }}.</p>
+<p>{{ link.text }}</p>
+{% if existing %}<p>This link already exists as “{{ existing.title }}”. You probably want to reject this submission.</p>{% endif %}
+<p><a href="{{ approve }}">Approve</a></p>
+<p><a href="{{ reject }}">Reject link</a></p>
+<p>Kr,<br>Your blog</p>
+{% endblock %}

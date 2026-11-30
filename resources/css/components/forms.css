@@ -1,0 +1,22 @@
+[type='text'],
+[type='email'],
+[type='url'],
+[type='password'],
+[type='number'],
+[type='date'],
+[type='datetime-local'],
+[type='month'],
+[type='search'],
+[type='tel'],
+[type='time'],
+[type='week'],
+[multiple],
+textarea,
+select {
+    @apply rounded border border-gray-300 w-full shadow-sm focus:border-gray-900 focus:ring-gray-900;
+}
+
+[type='radio'],
+[type='checkbox'] {
+    @apply border-gray-300 text-gray-900 rounded focus:border-gray-900 focus:ring-gray-400;
+}

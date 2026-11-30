@@ -1,0 +1,146 @@
+use laravel::http::{IntoResponse, Query, Request, Response, StatusCode};
+use laravel::prelude::OrAbort;
+use laravel::routing::Params;
+use laravel::view::{data, view};
+use serde::Serialize;
+
+use crate::{
+    content,
+    models::Post,
+    topics::{self, Topic},
+};
+
+#[laravel::query]
+#[derive(Default)]
+pub struct Listing {
+    pub page: Option<u32>,
+}
+
+#[derive(Serialize)]
+pub struct Article {
+    id: i64,
+    title: String,
+    path: String,
+    html: String,
+    original: bool,
+    date: String,
+    external_url: Option<String>,
+    tags: Vec<Topic>,
+    theme: &'static str,
+}
+
+impl Article {
+    fn new(post: Post, tags: Vec<Topic>, full: bool) -> laravel::Result<Self> {
+        let theme = if tags.iter().any(|tag| tag.name == "laravel") {
+            "#f16563"
+        } else if tags.iter().any(|tag| tag.name == "php") {
+            "#7578ab"
+        } else if tags.iter().any(|tag| tag.name == "javascript") {
+            "#f7df1e"
+        } else {
+            "#cbd5e0"
+        };
+        let html = if full {
+            post.html.clone().unwrap_or_default()
+        } else {
+            content::excerpt(&post)?
+        };
+        let html = content::tagged_html(&html, &post);
+        let external_url = post
+            .external_url
+            .as_deref()
+            .map(|url| content::tagged_url(url, &format!("blogpost-{}-{}", post.id, post.slug)));
+        Ok(Self {
+            path: post.path(),
+            date: post
+                .publish_date
+                .map(|date| date.strftime("%b %-d, %Y").to_string())
+                .unwrap_or_default(),
+            id: post.id,
+            title: post.title,
+            html,
+            original: post.original_content,
+            external_url,
+            tags,
+            theme,
+        })
+    }
+}
+
+pub async fn articles(posts: Vec<Post>) -> laravel::Result<Vec<Article>> {
+    let ids: Vec<i64> = posts.iter().map(|post| post.id).collect();
+    let mut tags = topics::for_posts(&ids).await?;
+    posts
+        .into_iter()
+        .map(|post| {
+            let post_tags = tags.remove(&post.id).unwrap_or_default();
+            Article::new(post, post_tags, false)
+        })
+        .collect()
+}
+
+pub async fn index(Query(query): Query<Listing>, request: Request) -> laravel::Result<Response> {
+    let page = query.page.unwrap_or(1).clamp(1, 100_000);
+    let originals = request.path() == "/originals";
+    let mut posts = Post::query()
+        .filter(Post::published.eq(true))
+        .filter(Post::archived.eq(false));
+    if originals {
+        posts = posts.filter(Post::original_content.eq(true));
+    }
+    let mut posts = posts
+        .order_by(Post::publish_date.desc())
+        .order_by(Post::id.desc())
+        .offset(u64::from(page - 1) * 20)
+        .limit(21)
+        .get()
+        .await?;
+    let has_more = posts.len() > 20;
+    posts.truncate(20);
+    let posts = articles(posts).await?;
+    Ok(Response::new(
+        view(
+            "blog::home",
+            data! { posts, page, has_more, originals, path => request.path() },
+        )
+        .render()?,
+    )
+    .with_header("content-type", "text/html; charset=utf-8"))
+}
+
+#[laravel::query]
+pub struct Preview {
+    pub preview_secret: Option<String>,
+}
+
+pub async fn show(
+    Params(slug): Params<String>,
+    Query(preview): Query<Preview>,
+) -> laravel::Result<Response> {
+    let id = slug
+        .split('-')
+        .next()
+        .and_then(|id| id.parse::<i64>().ok())
+        .or_abort(404)?;
+    let post = Post::query().find(id).await?.or_abort(404)?;
+    // Published archived posts remain directly accessible, but never enter listings.
+    if !post.published && preview.preview_secret.as_deref() != Some(post.preview_secret.as_str()) {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    }
+    let archived = post.archived;
+    let tags = topics::for_posts(&[post.id])
+        .await?
+        .remove(&post.id)
+        .unwrap_or_default();
+    let article = Article::new(post, tags, true)?;
+    let mut response = view("blog::post", data! { post => article, archived }).into_response();
+    if archived {
+        response
+            .headers_mut()
+            .insert("site-search-do-not-index", "true".parse()?);
+    }
+    response
+        .headers_mut()
+        .insert("cache-control", "private, no-store".parse()?);
+    Ok(response)
+}
