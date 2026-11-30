@@ -1,0 +1,16 @@
+{% extends 'blog::layout' %}
+{% block title %}Register - Freek.dev{% endblock %}
+{% block content %}
+<h2 class="text-xl font-bold mb-6">Register</h2>
+<form method="post" action="/register" class="max-w-sm">
+  {{ csrf_field() }}
+  <div hidden aria-hidden="true"><input type="text" name="{{ honeypot.name_field }}" value="" autocomplete="off" tabindex="-1"><input type="hidden" name="{{ honeypot.timing_field }}" value="{{ honeypot.token }}" autocomplete="off" tabindex="-1"></div>
+  {% for name, label, type, autocomplete in [('name', 'Name', 'text', 'name'), ('email', 'E-mail', 'email', 'email'), ('twitter_handle', 'Twitter/X username (optional)', 'text', 'off'), ('password', 'Password', 'password', 'new-password'), ('password_confirmation', 'Confirm password', 'password', 'new-password')] %}
+  <div class="mb-5"><label for="{{ name }}" class="block text-sm font-medium mb-1.5">{{ label }}</label><input id="{{ name }}" name="{{ name }}" type="{{ type }}" autocomplete="{{ autocomplete }}" {% if name != 'twitter_handle' %}required{% else %}maxlength="15" pattern="[A-Za-z0-9_]+"{% endif %} {% if type != 'password' %}value="{{ old(name, '') }}"{% else %}minlength="8"{% endif %} {% if errors[name] %}aria-invalid="true" aria-describedby="{{ name }}-errors"{% endif %}>
+  {% if errors[name] %}<div id="{{ name }}-errors" role="alert" class="text-sm text-red-800">{% for message in errors[name] %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}</div>
+  {% endfor %}
+  <label class="flex items-start gap-2 mb-5"><input class="mt-0.5" type="checkbox" name="newsletter" value="true" {% if old('newsletter') %}checked{% endif %}><span class="text-sm text-gray-600">Subscribe to the <a href="/newsletter" class="link">freek.dev newsletter</a></span></label>
+  <div class="flex items-center gap-4"><button type="submit" class="button">Register</button><span class="text-sm text-gray-500">Already have an account? <a href="/login" class="link">Log in</a></span></div>
+</form>
+{% endblock %}
+{% block sidebar %}<div class="mt-6 text-[13px] leading-relaxed text-gray-500"><p>Create an account to share interesting blog posts, tutorials, and videos with the Laravel and PHP community.</p><p class="mt-3">After submitting a link, it will be reviewed and published to the <a href="/community" class="link">community section</a>.</p></div>{% endblock %}

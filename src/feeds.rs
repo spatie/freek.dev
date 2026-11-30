@@ -36,7 +36,7 @@ pub async fn show(request: Request) -> laravel::Result<Response> {
     let base = config.app.url.trim_end_matches('/');
     let mut items = Vec::with_capacity(posts.len());
     for post in posts {
-        let Some(date) = post.publish_date else {
+        let Some(date) = post.publication_time()? else {
             continue;
         };
         let title = format!(
@@ -48,7 +48,7 @@ pub async fn show(request: Request) -> laravel::Result<Response> {
             FeedItem::new(
                 post.id.to_string(),
                 title,
-                date.to_zoned_datetime(TimeZone::UTC),
+                date,
                 format!("{base}{}", post.path()),
                 content::full_html(&post),
                 "Freek Van der Herten",

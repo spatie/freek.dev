@@ -1,14 +1,25 @@
 use freek_dev::models::Post;
 use laravel::config::database::ConnectionConfig;
 use laravel::model::create;
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use sha2::{Digest, Sha256};
 use spatie_tags::{HasTags, Tags};
 
+#[path = "../database/migrations/2026_11_30_000001_create_rust_queues.rs"]
+mod native_queue;
+
 async fn app() -> Application {
+    configured_app(|_| {}).await
+}
+
+async fn configured_app(
+    configure: impl FnOnce(&mut laravel::config::Config) + 'static,
+) -> Application {
     let app = freek_dev::application()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
-        .with_config(|config, _| {
+        .with_env("MAILCOACH_EMAIL_LIST_UUID", "fixture-list")
+        .with_config(move |config, _| {
             config.app.url = "http://localhost".into();
             config.app.key = Some("base64:eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=".into());
             config.session.driver = laravel::config::session::Driver::Memory;
@@ -16,6 +27,7 @@ async fn app() -> Application {
             connection.max_connections = 1;
             config.database.default = "test".into();
             config.database.add_connection("test", connection);
+            configure(config);
         })
         .create();
     app.scope(async || {
@@ -27,7 +39,7 @@ async fn app() -> Application {
                 table.string("slug");
                 table.text("text").nullable();
                 table.text("html").nullable();
-                table.timestamp("publish_date").nullable();
+                table.date_time("publish_date").nullable();
                 table.boolean("published");
                 table.boolean("archived");
                 table.boolean("original_content");
@@ -45,6 +57,7 @@ async fn app() -> Application {
         let mut transaction = connection.begin().await?;
         spatie_tags::migrate(&mut transaction).await?;
         spatie_suspicious_login::migrate(&mut transaction).await?;
+        native_queue::migrate(&mut transaction).await?;
         transaction.commit().await?;
         connection
             .schema()
@@ -66,6 +79,14 @@ async fn app() -> Application {
                 table.string("twitter_handle").nullable();
                 table.timestamp("email_verified_at").nullable();
                 table.timestamps();
+            })
+            .await?;
+        connection
+            .schema()
+            .create("password_reset_tokens", |table| {
+                table.string("email").primary();
+                table.string("token");
+                table.timestamp("created_at").nullable();
             })
             .await?;
         connection
@@ -99,7 +120,7 @@ async fn app() -> Application {
                 true,
                 false,
                 true,
-                "2026-01-01T10:00:00Z",
+                "2026-01-01T10:00:00",
             ),
             (
                 2,
@@ -107,7 +128,7 @@ async fn app() -> Application {
                 true,
                 false,
                 false,
-                "2026-02-01T10:00:00Z",
+                "2026-02-01T10:00:00",
             ),
             (
                 3,
@@ -115,7 +136,7 @@ async fn app() -> Application {
                 false,
                 false,
                 true,
-                "2026-03-01T10:00:00Z",
+                "2026-03-01T10:00:00",
             ),
             (
                 4,
@@ -123,7 +144,7 @@ async fn app() -> Application {
                 true,
                 true,
                 true,
-                "2026-04-01T10:00:00Z",
+                "2026-04-01T10:00:00",
             ),
         ] {
             create!(Post {
@@ -134,7 +155,7 @@ async fn app() -> Application {
                 published,
                 archived,
                 original_content: original,
-                publish_date: date.parse::<laravel::time::Timestamp>()?,
+                publish_date: date.parse::<laravel::time::civil::DateTime>()?,
                 preview_secret: "fixture-only-preview",
             })
             .await?;
@@ -159,6 +180,176 @@ async fn app() -> Application {
     .await
     .unwrap();
     app
+}
+
+fn registration_fields(page: &TestResponse, email: &str) -> Vec<(String, String)> {
+    page.assert_ok();
+    let document = scraper::Html::parse_document(&page.text());
+    let mut fields: Vec<_> = document
+        .select(&scraper::Selector::parse("form input[name]:not([type=checkbox])").unwrap())
+        .map(|input| {
+            (
+                input.value().attr("name").unwrap().to_owned(),
+                input.value().attr("value").unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    for (name, value) in &mut fields {
+        match name.as_str() {
+            "name" => *value = "New Reader".into(),
+            "email" => *value = email.into(),
+            "password" | "password_confirmation" => *value = "new-reader-password".into(),
+            _ => {}
+        }
+    }
+    fields
+}
+
+#[tokio::test]
+async fn registration_checks_spam_validation_and_opt_in_then_worker_uses_mailcoach_sdk() {
+    use freek_dev::models::User;
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{body_json, header, method, path},
+    };
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/email-lists/fixture-list/subscribers"))
+        .and(header("authorization", "Bearer fixture-token"))
+        .and(body_json(serde_json::json!({"email":"subscribed@example.test"})))
+        .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"data": {
+            "uuid":"fixture-subscriber", "email_list_uuid":"fixture-list", "email":"subscribed@example.test"
+        }})))
+        .expect(1).mount(&server).await;
+    let endpoint = server.uri();
+    let app = configured_app(move |config| {
+        config.queue.default = "database".into();
+        config.set(spatie_mailcoach_sdk::MailcoachConfig {
+            api_token: "fixture-token".into(),
+            endpoint,
+        });
+    })
+    .await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    let page = app.get("/register").await;
+    let mut fields = registration_fields(&page, "subscribed@example.test");
+    app.post("/register")
+        .form(&fields)
+        .await
+        .assert_status(422)
+        .assert_guest();
+    app.travel(std::time::Duration::from_secs(2));
+    fields.push(("newsletter".into(), "true".into()));
+    let mut invalid = fields.clone();
+    invalid
+        .iter_mut()
+        .find(|(key, _)| key == "twitter_handle")
+        .unwrap()
+        .1 = "@invalid".into();
+    app.post("/register")
+        .header("accept", "application/json")
+        .form(invalid)
+        .await
+        .assert_status(422);
+    let response = app
+        .post("/register")
+        .with_cookies_from(&page)
+        .form(&fields)
+        .await;
+    response
+        .assert_status(302)
+        .assert_header("location", "/community")
+        .assert_authenticated();
+    app.get("/community/link/create")
+        .with_cookies_from(&response)
+        .await
+        .assert_status(302)
+        .assert_header("location", "http://localhost/email/verify");
+    assert_eq!(mail.queued::<laravel::auth::VerificationEmail>().len(), 1);
+    app.scope(async || {
+        let user = User::query()
+            .filter(User::email.eq("subscribed@example.test"))
+            .first()
+            .await?
+            .unwrap();
+        assert!(!user.admin);
+        assert!(user.email_verified_at.is_none());
+        assert!(user.twitter_handle.is_none());
+        assert!(laravel::hash::check("new-reader-password", &user.password).await);
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 1);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    assert!(
+        server.received_requests().await.unwrap().is_empty(),
+        "opt-in waits for the durable worker"
+    );
+    app.command("queue:work database --stop-when-empty --max-time=10")
+        .await
+        .assert_successful();
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    let page = app.get("/register").await;
+    let fields = registration_fields(&page, "unsubscribed@example.test");
+    app.travel(std::time::Duration::from_secs(2));
+    app.post("/register")
+        .with_cookies_from(&page)
+        .form(fields)
+        .await
+        .assert_status(302)
+        .assert_authenticated();
+    app.scope(async || {
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
+        assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(mail.queued::<laravel::auth::VerificationEmail>().len(), 2);
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn production_registration_rejects_compromised_password_before_creating_account() {
+    use laravel::http::client;
+    let app = configured_app(|config| {
+        config.app.env = "production".parse().unwrap();
+    })
+    .await;
+    let http = app
+        .scope(async || {
+            client::fake().prevent_stray_requests().with(
+                "https://api.pwnedpasswords.com/range/*",
+                client::response().body("1E4C9B93F3F0682250B6CF8331B7EE68FD8:1"),
+            )
+        })
+        .await;
+    let page = app.get("/register").await;
+    let mut fields = registration_fields(&page, "compromised@example.test");
+    for (name, value) in &mut fields {
+        if name == "password" || name == "password_confirmation" {
+            *value = "password".into();
+        }
+    }
+    app.travel(std::time::Duration::from_secs(2));
+    app.post("/register")
+        .header("accept", "application/json")
+        .form(fields)
+        .await
+        .assert_status(422)
+        .assert_guest();
+    http.assert_sent(|request| {
+        request.url() == "https://api.pwnedpasswords.com/range/5BAA6"
+            && request.has_header("Add-Padding", "true")
+    });
+    app.scope(async || {
+        assert_eq!(freek_dev::models::User::query().count().await?, 1);
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -268,6 +459,28 @@ async fn legacy_redirects_are_dynamic_and_do_not_capture_extra_segments() {
 #[tokio::test]
 async fn imported_php_bcrypt_login_persists_a_session_and_records_monitoring() {
     let app = app().await;
+    assert_eq!(app.config().session.cookie, "freekdev_rust_session");
+    assert_eq!(app.config().session.table, "rust_sessions");
+    assert_eq!(
+        app.config().session.files.to_str(),
+        Some("storage/framework/rust-sessions")
+    );
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/php-auth-dates.json")).unwrap();
+    app.get("/email/verify")
+        .header(
+            "cookie",
+            format!(
+                "{}={}; {}={}",
+                fixture["session_cookie_name"].as_str().unwrap(),
+                fixture["session_cookie"].as_str().unwrap(),
+                fixture["recaller_name"].as_str().unwrap(),
+                fixture["recaller_cookie"].as_str().unwrap(),
+            ),
+        )
+        .await
+        .assert_guest()
+        .assert_status(302);
     app.post("/login")
         .form(serde_json::json!({"email":"reader@example.test","password":"wrong"}))
         .await
@@ -280,6 +493,11 @@ async fn imported_php_bcrypt_login_persists_a_session_and_records_monitoring() {
         .assert_status(302)
         .assert_header("location", "/community")
         .assert_authenticated();
+    app.get("/login")
+        .with_cookies_from(&response)
+        .await
+        .assert_status(302)
+        .assert_header("location", "http://localhost");
     app.get("/email/verify")
         .with_cookies_from(&response)
         .await
@@ -302,6 +520,146 @@ async fn imported_php_bcrypt_login_persists_a_session_and_records_monitoring() {
         .with_cookies_from(&logout)
         .await
         .assert_status(302);
+}
+
+#[tokio::test]
+async fn password_reset_uses_single_use_database_tokens_and_invalidates_old_sessions() {
+    use laravel::db::{self, col, values};
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    app.get("/password/reset")
+        .await
+        .assert_ok()
+        .assert_see("Send reset link");
+    let login = app
+        .post("/login")
+        .form(serde_json::json!({
+            "email":"reader@example.test", "password":"fixture-password", "remember": true,
+        }))
+        .await;
+    login.assert_authenticated();
+    let request = serde_json::json!({"email":"reader@example.test"});
+    for _ in 0..2 {
+        app.post("/password/email")
+            .form(&request)
+            .await
+            .assert_status(302);
+    }
+    app.post("/password/email")
+        .form(serde_json::json!({"email":"missing@example.test"}))
+        .await
+        .assert_status(302);
+    let messages = mail.queued::<laravel::mail::Message>();
+    assert_eq!(
+        messages.len(),
+        1,
+        "resends are throttled without revealing unknown accounts"
+    );
+    let document = scraper::Html::parse_document(messages[0].html().unwrap());
+    let selector = scraper::Selector::parse("a").unwrap();
+    let url = url::Url::parse(
+        document
+            .select(&selector)
+            .next()
+            .unwrap()
+            .value()
+            .attr("href")
+            .unwrap(),
+    )
+    .unwrap();
+    let token = url.path_segments().unwrap().next_back().unwrap();
+    app.get(url.as_str())
+        .await
+        .assert_ok()
+        .assert_see("Confirm password");
+    let mut reset = serde_json::json!({"email":"reader@example.test", "token":token,
+        "password":"changed-password", "password_confirmation":"different-password"});
+    app.post("/password/reset")
+        .header("accept", "application/json")
+        .form(&reset)
+        .await
+        .assert_status(422);
+    reset["password_confirmation"] = "changed-password".into();
+    let row = app
+        .scope(async || {
+            db::table("password_reset_tokens")
+                .select(["token"])
+                .first::<(String,)>()
+                .await
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(row.0, token);
+    // An otherwise valid token cannot be used after the source broker's one-hour lifetime.
+    app.scope(async || db::table("password_reset_tokens").update(values! {
+        created_at: laravel::time::Timestamp::now().checked_sub(std::time::Duration::from_secs(3601))?,
+    }).await).await.unwrap();
+    app.post("/password/reset")
+        .header("accept", "application/json")
+        .form(&reset)
+        .await
+        .assert_status(422);
+    app.scope(async || {
+        db::table("password_reset_tokens")
+            .filter(col("email").eq("reader@example.test"))
+            .update(values! {
+                created_at: laravel::time::Timestamp::now(),
+            })
+            .await
+    })
+    .await
+    .unwrap();
+    app.post("/password/reset")
+        .form(&reset)
+        .await
+        .assert_status(302)
+        .assert_authenticated();
+    app.post("/password/reset")
+        .header("accept", "application/json")
+        .form(&reset)
+        .await
+        .assert_status(422);
+    app.get("/email/verify")
+        .with_cookies_from(&login)
+        .await
+        .assert_status(302)
+        .assert_guest();
+    app.post("/login")
+        .form(serde_json::json!({"email":"reader@example.test","password":"fixture-password"}))
+        .await
+        .assert_guest();
+    app.post("/login")
+        .form(serde_json::json!({"email":"reader@example.test","password":"changed-password"}))
+        .await
+        .assert_authenticated();
+}
+
+#[tokio::test]
+async fn verification_resend_requires_authentication_and_skips_verified_users() {
+    use freek_dev::models::User;
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    app.post("/email/verify/send-link-again")
+        .await
+        .assert_status(302);
+    let mut user = app
+        .scope(async || User::query().find(1).await)
+        .await
+        .unwrap()
+        .unwrap();
+    let response = app
+        .post("/email/verify/send-link-again")
+        .acting_as(&user)
+        .await;
+    response.assert_status(302);
+    assert_eq!(mail.queued::<laravel::auth::VerificationEmail>().len(), 1);
+    user.email_verified_at = Some(laravel::time::Timestamp::now());
+    app.post("/email/verify/send-link-again")
+        .acting_as(&user)
+        .await
+        .assert_status(302);
+    assert_eq!(mail.queued::<laravel::auth::VerificationEmail>().len(), 1);
 }
 
 #[tokio::test]

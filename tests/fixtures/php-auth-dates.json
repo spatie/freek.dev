@@ -1,0 +1,59 @@
+{
+    "framework": "laravel/framework v13.44.1 8a8c4a84852869e13190d89f9da873cd9a70f14c",
+    "source": "spatie/freek.dev 1ef00da4b032f18b1356adc1708cf0d12d4fa0c1",
+    "key": "base64:eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
+    "password_hash": "$2y$04$nBQavgW9Ti7CyzTmo3vWFuVK7bDQVUb8vjGT4OtWEq1OG7iTXX3nq",
+    "remember_token": "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "session_id": "UDrOaqCPj0RakjrarUy91H1PwyPqkplft1EwHW46",
+    "session_payload": "a:3:{s:6:\"_token\";s:40:\"E6U2sEWxhEb4cfYDRRYz6jXHs0LODUomU7MvMq2N\";s:50:\"login_web_59ba36addc2b2f9401580f014c7f58ea4e30989d\";i:1;s:17:\"password_hash_web\";s:64:\"4bd64e6ca949b8e68af5a7af33adcd1a6ef9ba7c3b086aa53f8ece4213162175\";}",
+    "session_cookie_name": "freekdev_session",
+    "session_cookie": "eyJpdiI6IjhqUTF1NnZReXVhOGwwbXIrM0JIcGc9PSIsInZhbHVlIjoiRVFoWE1Jc1hnNEdQcHNJeGMvSm5aMFZneklGMDlybjVMVmhJd3NvMXl3REwwN3MxNHZuWURraWp1SmlXT1YvMWVTUUJPNmF0cjF2b3QvVnp3bXpjenI3TWxwaDlVbXlKTEQ4ZjM4cXhDZnFyMk1TeDNiT0tmbGpiSFFwL3lCakIiLCJtYWMiOiIyNzE3MzAwNmM2YmZjOGNkZDcxNjQyYjg1MDY0NDI0YTMzNDg4MjA3NDc0NTA0OTNjNWNkZGI0ZTBhYTE2MjcxIiwidGFnIjoiIn0=",
+    "login_key": "login_web_59ba36addc2b2f9401580f014c7f58ea4e30989d",
+    "recaller_name": "remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d",
+    "recaller_value": "1|RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR|4bd64e6ca949b8e68af5a7af33adcd1a6ef9ba7c3b086aa53f8ece4213162175",
+    "recaller_cookie": "eyJpdiI6IkUxcWtsWlJPLzFpQ3QxY3d2NXJ4U3c9PSIsInZhbHVlIjoiVTd6ZkVwQXdLMGFGSHhWc2lWN2h6d0ljWWpHS3U5Y05ocUdURkNtcWlCUVp5dlp5eTRrUk9Hak8xZW5tVVZ1RHo2TUl6U3krSFBGL0hOVTlRUElSN2tHcnM0aWFYOS9uZ3Z0aThBOGF3cjZXLzhwT2lHNXVSQkxidlIwemVva1J1bHY1ZUlUc0RseDV4ZDRGdCtxalRya1dabENuaEVFckQ5eWIyTVEvRXpRTzQvUUp0NE1kNmx4L2tEb2M0NlIyejdXVDNSUDVIR0lZSmRZTXNYbFNTajhKQTUxbk12eC9GTjZDT204NnFVZz0iLCJtYWMiOiI3MTgyYTE5NWZkMDE4MjIzNDU5MzRiODhlZjcxY2E4ODlhN2ZmZWQyOTYxNjc0NDk2YjEzODU4ODU3NGVkM2IzIiwidGFnIjoiIn0=",
+    "dates": [
+        {
+            "stored": "2026-01-01 00:15:00",
+            "atom": "2026-01-01T00:15:00+01:00",
+            "unix": 1767222900,
+            "display": "Jan 1, 2026"
+        },
+        {
+            "stored": "2026-07-01 00:15:00",
+            "atom": "2026-07-01T00:15:00+02:00",
+            "unix": 1782857700,
+            "display": "Jul 1, 2026"
+        },
+        {
+            "stored": "2026-03-29 01:59:59",
+            "atom": "2026-03-29T01:59:59+01:00",
+            "unix": 1774745999,
+            "display": "Mar 29, 2026"
+        },
+        {
+            "stored": "2026-03-29 02:30:00",
+            "atom": "2026-03-29T03:30:00+02:00",
+            "unix": 1774747800,
+            "display": "Mar 29, 2026"
+        },
+        {
+            "stored": "2026-03-29 03:00:00",
+            "atom": "2026-03-29T03:00:00+02:00",
+            "unix": 1774746000,
+            "display": "Mar 29, 2026"
+        },
+        {
+            "stored": "2026-10-25 02:30:00",
+            "atom": "2026-10-25T02:30:00+01:00",
+            "unix": 1792891800,
+            "display": "Oct 25, 2026"
+        },
+        {
+            "stored": "2026-10-25 03:00:00",
+            "atom": "2026-10-25T03:00:00+01:00",
+            "unix": 1792893600,
+            "display": "Oct 25, 2026"
+        }
+    ]
+}

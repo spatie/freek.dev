@@ -1,14 +1,16 @@
 use laravel::console::Console;
 use laravel::db;
 use laravel::model::create;
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, civil::DateTime};
 use spatie_tags::{HasTags, Tags};
 
 use crate::models::Post;
 
-mod queue {
-    laravel::queue::tables!();
-}
+#[path = "../database/migrations/2026_11_30_000001_create_rust_queues.rs"]
+mod queue;
+
+#[path = "../database/migrations/2026_11_30_000000_create_rust_sessions.rs"]
+mod native_sessions;
 
 pub async fn schema() -> laravel::Result<()> {
     let connection = db::default_connection()?;
@@ -20,7 +22,7 @@ pub async fn schema() -> laravel::Result<()> {
             table.string("slug");
             table.text("text").nullable();
             table.text("html").nullable();
-            table.timestamp("publish_date").nullable();
+            table.date_time("publish_date").nullable();
             table.boolean("published").default(false);
             table.boolean("archived").default(false);
             table.boolean("original_content").default(false);
@@ -46,6 +48,14 @@ pub async fn schema() -> laravel::Result<()> {
             table.string("twitter_handle").nullable();
             table.timestamp("email_verified_at").nullable();
             table.timestamps();
+        })
+        .await?;
+    connection
+        .schema()
+        .create("password_reset_tokens", |table| {
+            table.string("email").primary();
+            table.string("token");
+            table.timestamp("created_at").nullable();
         })
         .await?;
     connection
@@ -76,6 +86,7 @@ pub async fn schema() -> laravel::Result<()> {
         })
         .await?;
     let mut transaction = connection.begin().await?;
+    native_sessions::migrate(&mut transaction).await?;
     queue::migrate(&mut transaction).await?;
     spatie_tags::migrate(&mut transaction).await?;
     spatie_suspicious_login::migrate(&mut transaction).await?;
@@ -140,7 +151,7 @@ pub async fn fixture_command(console: &mut Console) -> laravel::Result<()> {
             published: true,
             archived: false,
             original_content: original,
-            publish_date: "2026-11-30T12:00:00Z".parse::<Timestamp>()?,
+            publish_date: "2026-11-30T12:00:00".parse::<DateTime>()?,
             preview_secret: "local-fixture-only",
         })
         .await?;

@@ -3,6 +3,11 @@ use laravel::view::View;
 
 use crate::models::NewsletterCampaign;
 
+#[derive(Clone, Debug)]
+pub struct NewsletterConfig {
+    pub email_list_uuid: String,
+}
+
 pub async fn archive() -> laravel::Result<View> {
     let campaigns = NewsletterCampaign::query()
         .order_by(NewsletterCampaign::sent_at.desc())

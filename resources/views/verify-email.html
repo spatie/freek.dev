@@ -1,0 +1,11 @@
+{% extends 'blog::layout' %}
+{% block title %}Verify your email - Freek.dev{% endblock %}
+{% block content %}
+<h2 class="text-xl font-bold mb-6">Verify your email</h2>
+<p class="mb-5">Check your inbox for a verification link.</p>
+{% if session('status') %}<p role="status" class="mb-4 text-sm text-green-700">{{ session('status') }}</p>{% endif %}
+<form method="post" action="/email/verify/send-link-again">
+  {{ csrf_field() }}
+  <button type="submit" class="button">Send verification email again</button>
+</form>
+{% endblock %}

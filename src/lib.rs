@@ -9,15 +9,53 @@ pub mod fixtures;
 pub mod models;
 mod newsletter;
 mod pages;
+mod passwords;
 mod posts;
 mod redirects;
+mod registration;
 mod search;
 mod topics;
 
+#[cfg_attr(
+    feature = "fixtures",
+    expect(
+        clippy::duplicate_mod,
+        reason = "Disposable fixtures reuse the registered migration files"
+    )
+)]
 pub fn application() -> ApplicationBuilder {
     Application::configure()
+        .with_config(|config, env| {
+            // PHP sessions are intentionally not imported; keep both payloads and cookies separate.
+            config.session.cookie = "freekdev_rust_session".into();
+            config.session.files = "storage/framework/rust-sessions".into();
+            config.session.table = "rust_sessions".into();
+            // PHP job payloads and integer dates are not native queue records.
+            for connection in config.queue.connections.values_mut() {
+                if let laravel::config::queue::ConnectionConfig::Database(connection) = connection {
+                    connection.table = "rust_jobs".into();
+                }
+            }
+            if let laravel::config::queue::FailedJobs::Database(failed) = &mut config.queue.failed {
+                failed.table = "rust_failed_jobs".into();
+            }
+            config.queue.batches.table = "rust_job_batches".into();
+            config.queue.batches.jobs_table = "rust_job_batch_jobs".into();
+            config.set(newsletter::NewsletterConfig {
+                email_list_uuid: env.get("MAILCOACH_EMAIL_LIST_UUID").unwrap_or_default(),
+            });
+            if let Some(endpoint) = env.get::<String>("MAILCOACH_API_ENDPOINT") {
+                let mut mailcoach = config
+                    .section::<spatie_mailcoach_sdk::MailcoachConfig>()
+                    .clone();
+                mailcoach.endpoint = endpoint;
+                config.set(mailcoach);
+            }
+        })
+        .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_providers(|providers| {
             providers.add(spatie_suspicious_login::SuspiciousLogin::default());
+            providers.add(spatie_mailcoach_sdk::MailcoachServiceProvider);
         })
         .with_middleware(|middleware, _| {
             middleware.append(redirects::LegacyRedirects);
@@ -58,14 +96,45 @@ pub fn application() -> ApplicationBuilder {
                 route
                     .get("/links/{link}/reject", community::reject)
                     .middleware(laravel::http::middleware::ValidateSignature);
-                route.get("/login", auth::form);
                 route
-                    .post("/login", auth::login)
-                    .middleware(laravel::http::middleware::Throttle::per_minute(5));
+                    .middleware(laravel::auth::RedirectIfAuthenticated)
+                    .group(|route| {
+                        route.get("/register", registration::form);
+                        route
+                            .post("/register", registration::register)
+                            .middleware(
+                                laravel::http::middleware::Throttle::per_minute(5)
+                                    .bucket("register"),
+                            )
+                            .middleware(registration::protect);
+                        route.get("/login", auth::form);
+                        route
+                            .post("/login", auth::login)
+                            .middleware(laravel::http::middleware::Throttle::per_minute(5));
+                        route.get("/password/reset", passwords::request_form);
+                        route.get("/password/reset/{token}", passwords::reset_form);
+                        route
+                            .post("/password/email", passwords::send_link)
+                            .middleware(
+                                laravel::http::middleware::Throttle::per_minute(6)
+                                    .bucket("password-email"),
+                            );
+                        route.post("/password/reset", passwords::reset).middleware(
+                            laravel::http::middleware::Throttle::per_minute(6)
+                                .bucket("password-reset"),
+                        );
+                    });
                 route.post("/logout", auth::logout);
                 route
                     .get("/email/verify", auth::verification_notice)
                     .middleware(laravel::auth::Authenticate);
+                route
+                    .post("/email/verify/send-link-again", auth::resend_verification)
+                    .middleware(laravel::auth::Authenticate)
+                    .middleware(
+                        laravel::http::middleware::Throttle::per_minute(6)
+                            .bucket("verification-resend"),
+                    );
                 route
                     .get("/email/verify/{id}/{hash}", auth::verify_email)
                     .middleware(laravel::auth::Authenticate)

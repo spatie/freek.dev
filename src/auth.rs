@@ -53,10 +53,15 @@ pub async fn logout(auth: Auth<User>) -> laravel::Result<Redirect> {
 
 #[auth::page(verification_notice)]
 pub async fn verification_notice() -> View {
-    view(
-        "blog::notice",
-        data! { title => "Verify your email", text => "Check your inbox for a verification link." },
-    )
+    view("blog::verify-email", data! {})
+}
+
+pub async fn resend_verification(
+    user: laravel::auth::Authenticated<User>,
+    verification: EmailVerification<User>,
+) -> laravel::Result<Redirect> {
+    verification.send_link(&user).await?;
+    Ok(Redirect::to("/email/verify").with("status", "Verification email sent!"))
 }
 
 #[auth::page(verify_email)]

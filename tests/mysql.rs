@@ -6,9 +6,15 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use spatie_tags::{HasTags, Tags};
 
+#[path = "../database/migrations/2026_11_30_000000_create_rust_sessions.rs"]
+mod native_sessions;
+
+#[path = "../database/migrations/2026_11_30_000001_create_rust_queues.rs"]
+mod native_queue;
+
 #[tokio::test]
 #[ignore = "requires BLOG_TEST_MYSQL_URL pointing at an empty disposable local database"]
-async fn mysql_fixture_routes_use_real_models_tags_and_feeds() {
+async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     let url = std::env::var("BLOG_TEST_MYSQL_URL").expect("set the disposable database URL");
     let parsed = url::Url::parse(&url).unwrap();
     assert_eq!(parsed.host_str(), Some("127.0.0.1"));
@@ -17,6 +23,10 @@ async fn mysql_fixture_routes_use_real_models_tags_and_feeds() {
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_config(move |config, _| {
             config.app.url = "http://localhost".into();
+            config.app.key = Some("base64:eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=".into());
+            config.session.driver = laravel::config::session::Driver::Database;
+            config.queue.default = "database".into();
+            config.mail.default = "log".into();
             config.database.default = "test".into();
             config
                 .database
@@ -24,7 +34,28 @@ async fn mysql_fixture_routes_use_real_models_tags_and_feeds() {
         })
         .create();
     app.scope(async || {
-        freek_dev::fixtures::schema().await?;
+        let connection = laravel::db::default_connection()?;
+        let tables: Option<i64> = connection
+            .query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()")
+            .scalar()
+            .await?;
+        assert_eq!(
+            tables,
+            Some(0),
+            "source-schema import requires an empty disposable database"
+        );
+        connection
+            .query(include_str!("../database/source/mysql-schema.sql"))
+            .unprepared()
+            .await?;
+        connection
+            .query(include_str!("fixtures/mysql-source-additions.sql"))
+            .unprepared()
+            .await?;
+        let mut transaction = connection.begin().await?;
+        native_sessions::migrate(&mut transaction).await?;
+        native_queue::migrate(&mut transaction).await?;
+        transaction.commit().await?;
         let post = create!(Post {
             title: "MySQL fixture",
             slug: "mysql-fixture",
@@ -32,7 +63,7 @@ async fn mysql_fixture_routes_use_real_models_tags_and_feeds() {
             published: true,
             archived: false,
             original_content: true,
-            publish_date: "2026-02-10T12:00:00Z".parse::<laravel::time::Timestamp>()?,
+            publish_date: "2026-02-10T12:00:00".parse::<laravel::time::civil::DateTime>()?,
             preview_secret: "disposable-test-only",
         })
         .await?;
@@ -57,4 +88,108 @@ async fn mysql_fixture_routes_use_real_models_tags_and_feeds() {
         .await
         .assert_ok()
         .assert_see("MySQL fixture");
+
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/php-auth-dates.json")).unwrap();
+    for (index, case) in fixture["dates"].as_array().unwrap().iter().enumerate() {
+        let id = index as i64 + 10;
+        let title = format!("Date case {index}");
+        let date = case["stored"].as_str().unwrap();
+        app.scope(async || {
+            laravel::db::query!("INSERT INTO posts (id,title,slug,publish_date,published,original_content,preview_secret) VALUES ({id},{title},{title},{date},1,1,'fixture-only')").insert().await?;
+            Ok::<_,laravel::Error>(())
+        }).await.unwrap();
+    }
+    app.scope(async || {
+        spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
+            .clear()
+            .await
+    })
+    .await
+    .unwrap();
+    let feed = app.get("/feed").await;
+    feed.assert_ok();
+    let xml = feed.text();
+    for (index, case) in fixture["dates"].as_array().unwrap().iter().enumerate() {
+        let title = format!("Date case {index}");
+        let entry = xml
+            .split("<entry>")
+            .find(|entry| entry.contains(&title))
+            .unwrap();
+        assert!(
+            entry.contains(&format!(
+                "<updated>{}</updated>",
+                case["atom"].as_str().unwrap()
+            )),
+            "{entry}"
+        );
+    }
+    app.scope(async || {
+        use laravel::db::{self, values};
+        let hash = fixture["password_hash"].as_str().unwrap();
+        db::table("users")
+            .insert(values! {
+                id: 1_i64, name: "Imported reader", email: "reader@example.test", password: hash,
+            })
+            .await?;
+        db::table("password_reset_tokens")
+            .insert(values! {
+                email: "reader@example.test", token: hash, created_at: laravel::now().timestamp(),
+            })
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    // The independently PHP-generated bcrypt hash is also a valid imported reset-token hash.
+    let form = serde_json::json!({"email":"reader@example.test", "token":"fixture-password",
+        "password":"changed-password", "password_confirmation":"changed-password"});
+    let reset = app.post("/password/reset").form(&form).await;
+    reset.assert_status(302).assert_authenticated();
+    assert!(reset.headers().get_all("set-cookie").iter().any(|value| {
+        value
+            .to_str()
+            .unwrap()
+            .starts_with("freekdev_rust_session=")
+    }));
+    app.get("/email/verify")
+        .with_cookies_from(&reset)
+        .await
+        .assert_ok()
+        .assert_authenticated();
+    app.post("/password/reset")
+        .header("accept", "application/json")
+        .form(&form)
+        .await
+        .assert_status(422);
+    app.scope(async || {
+        let legacy_count = laravel::db::table("sessions").count().await?;
+        assert_eq!(
+            legacy_count, 0,
+            "native auth must never write legacy PHP sessions"
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.post("/password/email")
+        .form(serde_json::json!({"email":"reader@example.test"}))
+        .await
+        .assert_status(302);
+    app.scope(async || {
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 1);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.command("queue:work database --stop-when-empty --max-time=10")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
+        assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
 }

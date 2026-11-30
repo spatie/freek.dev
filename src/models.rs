@@ -1,7 +1,7 @@
 use laravel::auth::{Authenticatable, MustVerifyEmail, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::model;
-use laravel::time::Timestamp;
+use laravel::time::{Timestamp, ZonedDateTime, civil::DateTime, tz::TimeZone};
 
 #[model(morph = "App\\Models\\Post")]
 pub struct Post {
@@ -10,7 +10,7 @@ pub struct Post {
     pub slug: String,
     pub text: Option<String>,
     pub html: Option<String>,
-    pub publish_date: Option<Timestamp>,
+    pub publish_date: Option<DateTime>,
     pub published: bool,
     pub archived: bool,
     pub original_content: bool,
@@ -29,6 +29,17 @@ impl spatie_tags::HasTags for Post {}
 impl Post {
     pub fn path(&self) -> String {
         format!("/{}-{}", self.id, self.slug)
+    }
+
+    pub fn publication_time(&self) -> laravel::Result<Option<ZonedDateTime>> {
+        // PHP stores Brussels wall time in DATETIME and resolves both DST gaps and folds later.
+        self.publish_date
+            .map(|date| {
+                Ok(TimeZone::get("Europe/Brussels")?
+                    .to_ambiguous_zoned_datetime(date)
+                    .later()?)
+            })
+            .transpose()
     }
 }
 
