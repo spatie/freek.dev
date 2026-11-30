@@ -371,6 +371,155 @@ async fn listings_read_database_and_hide_drafts_and_archived_posts() {
 }
 
 #[tokio::test]
+async fn read_only_copy_blocks_accounts_mutations_draft_secrets_and_external_submission() {
+    let app = configured_app(|config| {
+        config.set(freek_dev::copy_preview::CopyPreview {
+            enabled: true,
+            asset_origin: Some("https://assets.example.test".into()),
+        });
+    })
+    .await;
+    let http = app
+        .scope(async || laravel::http::client::fake().prevent_stray_requests())
+        .await;
+    let home = app.get("/").await;
+    home.assert_ok()
+        .assert_see("Older original")
+        .assert_dont_see("Private draft")
+        .assert_header("x-robots-tag", "noindex, nofollow, noarchive")
+        .assert_header("cache-control", "private, no-store")
+        .assert_see_html("data-readonly-copy");
+    let article = app.get("/1-article-1").await;
+    article
+        .assert_ok()
+        .assert_see_html("action=\"#\"")
+        .assert_dont_see_html("action=\"https://freek-dev.mailcoach.app");
+    let document = scraper::Html::parse_document(&article.text());
+    assert_eq!(
+        document
+            .select(
+                &scraper::Selector::parse(
+                    "#newsletter-email[disabled], input[type=submit][disabled]"
+                )
+                .unwrap()
+            )
+            .count(),
+        2
+    );
+    for path in [
+        "/login",
+        "/register",
+        "/password/reset",
+        "/email/verify",
+        "/links/1/approve?signature=old",
+        "/community/link/create",
+        "/admin",
+        "/mcp/posts",
+    ] {
+        app.get(path).await.assert_status(403);
+    }
+    app.post("/login")
+        .form([("email", "existing@example.test"), ("password", "unused")])
+        .await
+        .assert_status(403);
+    app.post("/register").await.assert_status(403);
+    app.post("/newsletter").await.assert_status(403);
+    let preview = app
+        .scope(async || {
+            let post = Post::query().find(3).await?.unwrap();
+            Ok::<_, laravel::Error>(format!(
+                "{}?preview_secret={}",
+                post.path(),
+                post.preview_secret
+            ))
+        })
+        .await
+        .unwrap();
+    app.get(&preview).await.assert_not_found();
+    app.scope(async || {
+        create!(Post {
+            id: 3006_i64,
+            title: "Private Uses",
+            slug: "private-uses",
+            published: false,
+            archived: false,
+            original_content: true,
+            preview_secret: "synthetic-private-uses",
+        })
+        .await?;
+        assert_eq!(laravel::db::table("users").count().await?, 1);
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.get("/uses").await.assert_not_found();
+    app.get("/uploads/media/music/even.jpg")
+        .await
+        .assert_status(302)
+        .assert_header(
+            "location",
+            "https://assets.example.test/uploads/media/music/even.jpg",
+        );
+    http.assert_nothing_sent();
+}
+
+#[test]
+fn copy_binary_refuses_worker_scheduler_and_provider_commands_before_boot() {
+    for arguments in [
+        vec!["queue:work", "database", "--once"],
+        vec!["schedule:run"],
+        vec!["newsletter:generate"],
+        vec!["analytics:refresh-popular"],
+        vec!["site-search:crawl", "--sync"],
+    ] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_freek-dev"))
+            .env("BLOG_READONLY_COPY", "1")
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8(output.stderr)
+                .unwrap()
+                .contains("Command disabled in the read-only database copy")
+        );
+    }
+    for (environment, host, database) in [
+        (
+            "production",
+            "https://freek.dev",
+            "mysql://unused@127.0.0.1/freek_migration_test_cloud",
+        ),
+        (
+            "production",
+            "https://freek-dev-rust-private-blog-checkpoint-rw3phi.laravel.cloud",
+            "mysql://unused@127.0.0.1/freek_dev",
+        ),
+        (
+            "local",
+            "http://localhost",
+            "mysql://unused@production.invalid/freek_migration_test_cloud",
+        ),
+    ] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_freek-dev"))
+            .env("BLOG_READONLY_COPY", "1")
+            .env("APP_ENV", environment)
+            .env("APP_URL", host)
+            .env("DATABASE_URL", database)
+            .arg("serve")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8(output.stderr)
+                .unwrap()
+                .contains("Unsafe read-only copy configuration")
+        );
+    }
+}
+
+#[tokio::test]
 async fn archive_groups_three_available_years_and_preserves_source_navigation() {
     let app = app().await;
     app.scope(async || {

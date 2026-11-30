@@ -121,6 +121,7 @@ pub struct SubscribeRegisteredUser {
 #[job(tries = 3, backoff = [1.minutes(), 10.minutes()])]
 impl SubscribeRegisteredUser {
     async fn handle(self, client: Inject<Mailcoach>) -> laravel::Result<()> {
+        crate::copy_preview::require_writable()?;
         let Some(user) = User::query().find(self.user_id).await? else {
             return Ok(());
         };

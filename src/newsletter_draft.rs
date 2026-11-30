@@ -80,6 +80,7 @@ impl NewsletterPost {
 
 #[laravel::console::command("newsletter:generate")]
 pub async fn generate(console: &mut Console, client: Inject<Mailcoach>) -> laravel::Result<()> {
+    crate::copy_preview::require_writable()?;
     let page = client
         .campaigns(&ListOptions::default())
         .await

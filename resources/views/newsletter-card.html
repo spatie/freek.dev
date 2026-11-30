@@ -6,7 +6,7 @@
       <span class="text-gray-500">Subject</span><span class="text-gray-900 font-medium">{{ campaign.name }}</span>
     </div>
   </div>
-  <div class="p-4 sm:p-6">
-    <iframe data-newsletter-content title="Newsletter {{ campaign.edition_number }}" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="&lt;style&gt;body{margin:0}table,td,div{max-width:100%!important;box-sizing:border-box!important}table[width],td[width]{width:auto!important;max-width:100%!important}img{max-width:100%!important;height:auto!important}&lt;/style&gt;{{ campaign.web_view_html }}" class="block w-full border-0" style="height:24rem"></iframe>
+  <div class="p-4 sm:p-6"{% if readonly_copy|default(false) %} inert{% endif %}>
+    <iframe data-newsletter-content title="Newsletter {{ campaign.edition_number }}" sandbox="allow-same-origin{% if not readonly_copy|default(false) %} allow-popups allow-popups-to-escape-sandbox{% endif %}" srcdoc="&lt;style&gt;body{margin:0}table,td,div{max-width:100%!important;box-sizing:border-box!important}table[width],td[width]{width:auto!important;max-width:100%!important}img{max-width:100%!important;height:auto!important}&lt;/style&gt;{{ campaign.web_view_html }}" class="block w-full border-0" style="height:24rem"></iframe>
   </div>
 </div>

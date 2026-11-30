@@ -16,6 +16,7 @@ pub struct PurgeEdgeCache;
 #[job]
 impl PurgeEdgeCache {
     async fn handle(self) -> laravel::Result<()> {
+        crate::copy_preview::require_writable()?;
         let config = laravel::config();
         let settings = config.section::<EdgeCacheConfig>();
         let mut targets = Vec::new();

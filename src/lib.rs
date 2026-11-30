@@ -3,6 +3,7 @@ use laravel::{Application, foundation::ApplicationBuilder};
 mod auth;
 mod community;
 mod content;
+pub mod copy_preview;
 pub mod edge_cache;
 mod feeds;
 #[cfg(feature = "fixtures")]
@@ -99,7 +100,9 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 mailcoach.endpoint = endpoint;
                 config.set(mailcoach);
             }
+            copy_preview::configure(config, env);
         })
+        .booted(|app| async move { copy_preview::validate(app.config()) })
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_providers(|providers| {
             providers.add(spatie_suspicious_login::SuspiciousLogin::default());
@@ -111,7 +114,10 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 popular::client(app.config().section::<popular::AnalyticsConfig>())
             });
         })
-        .with_middleware(|middleware, _| {
+        .with_middleware(|middleware, config| {
+            if config.section::<copy_preview::CopyPreview>().enabled {
+                middleware.append(copy_preview::ReadOnlyCopy);
+            }
             middleware.append(redirects::LegacyRedirects);
             middleware.web(|web| {
                 web.append(spatie_suspicious_login::DeviceCookie);
@@ -137,7 +143,12 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 .discover(env!("CARGO_CRATE_NAME"));
         })
         .with_routing(|routing, config| {
-            let cache = spatie_responsecache::ResponseCache::new(&config.cache.default, "blog")
+            let namespace = if config.section::<copy_preview::CopyPreview>().enabled {
+                "blog-readonly-copy"
+            } else {
+                "blog"
+            };
+            let cache = spatie_responsecache::ResponseCache::new(&config.cache.default, namespace)
                 .lifetime(std::time::Duration::from_secs(604800));
             routing.health("/up");
             routing.web(|route| {

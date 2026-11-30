@@ -221,6 +221,9 @@ pub async fn uses() -> laravel::Result<Response> {
 }
 
 async fn render(post: Post) -> laravel::Result<Response> {
+    if crate::copy_preview::enabled() && !post.published {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    }
     let related_ids: Vec<_> = post
         .related_post_ids
         .as_ref()

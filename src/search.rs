@@ -63,6 +63,7 @@ pub struct Crawl {
 #[laravel::console::command]
 impl Crawl {
     async fn handle(self, console: &mut Console) -> laravel::Result<()> {
+        crate::copy_preview::require_writable()?;
         if self.sync {
             laravel::queue::dispatch_sync(CrawlSiteSearch).await?;
             console.info("Site search index refreshed.");
@@ -80,6 +81,7 @@ struct CrawlSiteSearch;
 #[job(timeout = 30.minutes())]
 impl CrawlSiteSearch {
     async fn handle(self) -> laravel::Result<()> {
+        crate::copy_preview::require_writable()?;
         let app = laravel::config();
         let fetcher = spatie_crawler::HttpFetcher::builder()
             .allow_private_networks(

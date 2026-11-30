@@ -582,6 +582,47 @@ async fn mailcoach_provider_keeps_sdk_and_transport_credentials_separate_and_log
 }
 
 #[tokio::test]
+async fn copy_mode_forces_named_mail_to_log_and_registers_no_native_schedule() {
+    let transport = MockServer::start().await;
+    let endpoint = transport.uri();
+    let app = freek_dev::application()
+        .unwrap()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("BLOG_READONLY_COPY", "1")
+        .with_env("MAIL_MAILER", "mailcoach")
+        .with_env("MAILCOACH_DOMAIN", endpoint)
+        .with_env("MAILCOACH_TOKEN", "unused-copy-fixture-token")
+        .with_config(|config, _| {
+            config.database.default = "test".into();
+            config
+                .database
+                .add_connection("test", ConnectionConfig::new("sqlite::memory:"));
+        })
+        .create();
+    app.scope(async || {
+        laravel::mail::mailer("mailcoach")
+            .to("reader@example.test")
+            .send(
+                laravel::mail::Message::new()
+                    .subject("Copy preview fixture")
+                    .text("Never deliver externally"),
+            )
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.command("schedule:list --json")
+        .await
+        .assert_successful()
+        .assert_output_missing("site-search:crawl")
+        .assert_output_missing("newsletter:sync-campaigns")
+        .assert_output_missing("popular-posts")
+        .assert_output_missing("responsecache:clear");
+    assert!(transport.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn password_reset_mail_uses_configured_mailcoach_and_worker_failure_policy() {
     use laravel::db::{self, values};
 

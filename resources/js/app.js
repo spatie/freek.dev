@@ -26,7 +26,8 @@ for (const frame of document.querySelectorAll('[data-newsletter-content]')) {
   resizeContent();
 }
 
-for (const template of document.querySelectorAll('[data-lazy-content]')) {
+const lazyContent = document.body.hasAttribute('data-readonly-copy') ? [] : document.querySelectorAll('[data-lazy-content]');
+for (const template of lazyContent) {
   const observer = new IntersectionObserver((entries) => {
     if (!entries.some((entry) => entry.isIntersecting)) return;
     template.replaceWith(template.content.cloneNode(true));
@@ -36,6 +37,7 @@ for (const template of document.querySelectorAll('[data-lazy-content]')) {
 }
 
 window.addEventListener('load', () => {
+  if (document.body.hasAttribute('data-readonly-copy')) return;
   let twitterLoaded = false;
   const tweets = new IntersectionObserver((entries, observer) => {
     for (const entry of entries) {

@@ -50,6 +50,7 @@ pub async fn posts(limit: usize) -> laravel::Result<Vec<Post>> {
 }
 
 async fn refresh() -> laravel::Result<()> {
+    crate::copy_preview::require_writable()?;
     let client = laravel::container::resolve::<Analytics>().await?;
     let client = (*client).clone().with_cache(
         laravel::cache::store(&laravel::config().cache.default)?,

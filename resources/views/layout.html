@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/build/app.css">
   <script type="module" src="/build/app.js"></script>
 </head>
-<body>
+<body{% if readonly_copy|default(false) %} data-readonly-copy{% endif %}>
 <div class="font-sans text-black antialiased">
   <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:bg-black focus:px-4 focus:py-2 focus:text-white">Skip to content</a>
   <div class="max-w-xl md:max-w-6xl mx-auto overflow-x-clip">

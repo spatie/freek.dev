@@ -44,6 +44,9 @@ pub fn install(builder: ApplicationBuilder) -> laravel::Result<ApplicationBuilde
             }
         })
         .with_schedule(move |schedule, config| {
+            if config.section::<crate::copy_preview::CopyPreview>().enabled {
+                return;
+            }
             // Register zoned gates before tasks that might block predicate evaluation.
             crawl
                 .register(schedule.command(if config.app.laravel_cloud {

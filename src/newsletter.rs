@@ -68,6 +68,7 @@ pub async fn sync_campaigns(
     console: &mut Console,
     client: Inject<Mailcoach>,
 ) -> laravel::Result<()> {
+    crate::copy_preview::require_writable()?;
     let mut existing: std::collections::HashSet<_> = NewsletterCampaign::query()
         .get()
         .await?
