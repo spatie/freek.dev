@@ -370,6 +370,143 @@ async fn listings_read_database_and_hide_drafts_and_archived_posts() {
 }
 
 #[tokio::test]
+async fn archive_groups_three_available_years_and_preserves_source_navigation() {
+    let app = app().await;
+    app.scope(async || {
+        for (id, year) in [(10_i64, 2025), (11, 2023), (12, 2021), (13, 2017)] {
+            create!(Post {
+                id,
+                title: format!("Archive fixture {year}"),
+                slug: format!("archive-{year}"),
+                published: true,
+                archived: false,
+                original_content: true,
+                publish_date: format!("{year}-12-31T23:59:59")
+                    .parse::<laravel::time::civil::DateTime>()?,
+                preview_secret: "archive-fixture-only",
+            })
+            .await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    let newest = app.get("/archive").await;
+    newest
+        .assert_ok()
+        .assert_see("A curated link")
+        .assert_see("Older original")
+        .assert_see("Archive fixture 2025")
+        .assert_see("Archive fixture 2023")
+        .assert_dont_see("Archive fixture 2021")
+        .assert_dont_see("Private draft")
+        .assert_dont_see("Archived article")
+        .assert_see_html("href=\"/archive/2021\"");
+    let middle = app.get("/archive/2025").await;
+    middle
+        .assert_ok()
+        .assert_see("Archive fixture 2025")
+        .assert_see("Archive fixture 2023")
+        .assert_see("Archive fixture 2021")
+        .assert_dont_see("Older original")
+        .assert_dont_see("Archive fixture 2017")
+        .assert_see_html("href=\"/archive/2017\"")
+        .assert_see_html("href=\"/archive/2026\"");
+    let text = middle.text();
+    assert!(
+        text.find("Archive fixture 2025").unwrap() < text.find("Archive fixture 2023").unwrap()
+    );
+    app.get("/archive/2024")
+        .await
+        .assert_ok()
+        .assert_see("Older original");
+    for path in ["/archive/not-a-year", "/archive/-2025", "/archive/+2025"] {
+        app.get(path).await.assert_status(404);
+    }
+    app.scope(async || {
+        Post::query().filter(Post::id.gt(0)).delete().await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.get("/archive")
+        .await
+        .assert_ok()
+        .assert_see("No posts have been published yet.");
+}
+
+#[tokio::test]
+async fn newsletter_landing_uses_latest_campaign_and_retains_confirmation_urls() {
+    use freek_dev::models::NewsletterCampaign;
+
+    let app = app().await;
+    app.scope(async || {
+        laravel::db::default_connection()?
+            .schema()
+            .create("newsletter_campaigns", |table| {
+                table.id();
+                table.string("mailcoach_uuid").unique();
+                table.string("name");
+                table.string("slug").unique();
+                table.integer("edition_number");
+                table.text("web_view_html");
+                table.timestamp("sent_at");
+                table.timestamps();
+            })
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.get("/newsletter")
+        .await
+        .assert_ok()
+        .assert_dont_see("Here's the latest edition");
+    app.scope(async || {
+        for (id, name, sent_at) in [
+            (1_i64, "Latest & useful", "2026-02-01T12:00:00Z"),
+            (2, "Older edition", "2026-01-01T12:00:00Z"),
+        ] {
+            create!(NewsletterCampaign {
+                id, mailcoach_uuid: format!("fixture-{id}"), name, slug: format!("edition-{id}"),
+                edition_number: id, web_view_html: "<h1>Mail content</h1><script>window.parent.compromised = true</script>",
+                sent_at: sent_at.parse::<laravel::time::Timestamp>()?,
+            }).await?;
+        }
+        Ok::<_, laravel::Error>(())
+    }).await.unwrap();
+    app.get("/newsletter")
+        .await
+        .assert_ok()
+        .assert_see("Latest & useful")
+        .assert_dont_see("Older edition")
+        .assert_see_html(
+            "sandbox=\"allow-same-origin allow-popups allow-popups-to-escape-sandbox\"",
+        )
+        .assert_dont_see_html("allow-scripts")
+        .assert_dont_see_html("<script>window.parent.compromised");
+    app.get("/newsletter/archive/edition-1")
+        .await
+        .assert_ok()
+        .assert_see("Latest & useful");
+    for (path, title) in [
+        ("/newsletter/confirm", "Almost there…"),
+        ("/newsletter/confirmed", "Subscribed!"),
+        ("/newsletter/already-subscribed", "Already subscribed!"),
+        (
+            "/newsletter/dislike",
+            "Oh no! You didn't like the newsletter...",
+        ),
+        (
+            "/newsletter/recommend/thanks",
+            "Your testimonial has been submitted.",
+        ),
+    ] {
+        app.get(path).await.assert_ok().assert_see(title);
+    }
+}
+
+#[tokio::test]
 async fn post_id_routes_preserve_old_slug_behavior_and_private_previews() {
     let app = app().await;
     app.get("/1-an-old-slug")

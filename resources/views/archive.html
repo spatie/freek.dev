@@ -1,0 +1,26 @@
+{% extends 'blog::layout' %}
+{% block title %}Archive{% if year %} {{ year }}{% endif %} - Freek Van der Herten's blog{% endblock %}
+{% block content %}
+{% for group in years %}
+<div class="mb-16">
+  <h2 class="font-extrabold text-4xl leading-tight text-black text-center sticky top-0 bg-white z-20 py-4 mb-4">{{ group.year }}</h2>
+  {% for month in group.months %}
+  <h3 class="font-bold text-sm uppercase tracking-wider text-gray-500 py-2">{{ month[0].month }}</h3>
+  <ul class="mb-8 ml-4 border-l border-gray-200">
+    {% for post in month %}
+    <li class="relative pl-6 py-1.5 group">
+      <span class="absolute left-[-3.5px] top-[13px] w-1.5 h-1.5 rounded-full bg-gray-300 ring-2 ring-white group-hover:bg-gray-500 transition-colors"></span>
+      <a href="{{ post.path }}" class="font-medium text-gray-900 group-hover:text-black transition-colors">{{ post.title }}</a>
+      {% if post.original %}<span class="text-xs font-medium text-gray-500 border border-gray-200 rounded-full px-2 py-0.5 align-middle ml-1">original</span>{% endif %}
+      <span class="text-xs text-gray-500 ml-1.5 tabular-nums whitespace-nowrap">{{ post.date }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endfor %}
+</div>
+{% else %}<p>No posts have been published yet.</p>{% endfor %}
+<div class="flex items-center justify-between mt-8 pt-8 border-t border-gray-100">
+  <div>{% if next_year %}<a href="/archive/{{ next_year }}" class="text-sm text-gray-500 hover:text-black transition-colors">← {{ next_year }}</a>{% endif %}</div>
+  <div>{% if previous_year %}<a href="/archive/{{ previous_year }}" class="text-sm text-gray-500 hover:text-black transition-colors">{{ previous_year }} →</a>{% endif %}</div>
+</div>
+{% endblock %}

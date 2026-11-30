@@ -152,6 +152,8 @@ pub fn application() -> ApplicationBuilder {
                 route.get("/about", pages::static_page);
                 route.get("/advertising", pages::static_page);
                 route.get("/legal", pages::static_page);
+                route.get("/archive", pages::archive);
+                route.get("/archive/{year}", pages::archive);
                 route.get("/topics", topics::index);
                 route.get("/topics/{slug}", topics::show);
                 route.get("/tags/{slug}", topics::show);
@@ -171,6 +173,16 @@ pub fn application() -> ApplicationBuilder {
                         "/1598-how-to-check-which-version-of-php-you-are-running",
                     )
                 });
+                route.get("/newsletter", newsletter::index);
+                for path in [
+                    "/newsletter/confirm",
+                    "/newsletter/confirmed",
+                    "/newsletter/already-subscribed",
+                    "/newsletter/dislike",
+                    "/newsletter/recommend/thanks",
+                ] {
+                    route.get(path, newsletter::status);
+                }
                 route.get("/newsletter/archive", newsletter::archive);
                 route.get("/newsletter/archive/{slug}", newsletter::campaign);
                 route.get("/{post}", posts::show);

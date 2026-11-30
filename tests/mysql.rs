@@ -92,6 +92,14 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .assert_ok()
         .assert_see("MySQL fixture");
     app.get("/search?query=Laravel").await.assert_ok();
+    app.get("/archive")
+        .await
+        .assert_ok()
+        .assert_see("MySQL fixture");
+    app.get("/newsletter")
+        .await
+        .assert_ok()
+        .assert_see("Newsletter");
 
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/php-auth-dates.json")).unwrap();

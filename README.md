@@ -30,6 +30,7 @@ Native sessions use `freekdev_rust_session`, `storage/framework/rust-sessions`, 
 
 - Real framework HTTP routing, typed ORM models, MySQL/SQLite drivers, embedded MiniJinja templates and Vite/Tailwind assets.
 - Homepage/originals pagination, topics/tag filtering, ID-based post routes, secret draft previews and archived direct access with search-exclusion headers.
+- Archive navigation over three available years, grouped by month, including the source's fallback for unavailable years and its newer/older links.
 - Three Atom feeds with numeric IDs, canonical links, original/PHP selection and empty-collection metadata.
 - Dynamic old-slug/database redirects and explicit historical redirects.
 - Trusted-editorial Markdown rendering, excerpts and outbound UTM processing. Untrusted community descriptions are escaped, not passed through the editorial renderer.
@@ -39,7 +40,7 @@ Native sessions use `freekdev_rust_session`, `storage/framework/rust-sessions`, 
 - Response caching on stateless listings/feeds, with namespace invalidation. Session/form routes are not put behind response-cache middleware.
 - Site-search package integration, ranked post-ID deduplication, stale/private record filtering and crawl CLI. Application-level crawl validation remains outstanding.
 - Community listing, verified-user ordinary link form, duplicate validation, queued moderation mail, signed approve/reject routes and idempotent approval. Approve-and-create-post is not implemented yet.
-- Newsletter archive/detail templates and about/advertising/legal pages. The existing newsletter subscription form still targets the source Mailcoach endpoint; local validation never submits it.
+- Newsletter landing/latest edition, archive/detail and confirmation/already-subscribed/dislike/testimonial-thanks pages, plus about/advertising/legal pages. Campaign cards retain the source's From/Date/Subject treatment, with script-disabled sandboxed mail and content-height resizing. The existing newsletter subscription form still targets the source Mailcoach endpoint; local validation never submits it.
 
 ## Verification
 
@@ -74,20 +75,22 @@ The first deployment alone uses `BLOG_CLOUD_FIXTURES=1` and deploy command `free
 
 `/up` proves boot health, not database or worker readiness. Verify rendered listings, post/feed queries, auth/session requests and actual queued-job processing separately. This test app is not evidence that the remaining workflows below work on Cloud.
 
+The isolated deployment of `0a7c30b` passed a 28-check live HTTP matrix plus touch-emulated registration, mismatch, login, secure native-session replay, verification resend and password-reset requests. Cloud worker logs show queued verification/reset messages processed through the log transport. No provider credentials or external-mail delivery were used. Later route work needs its own deployment validation.
+
 ## Remaining work
 
 This is a testable partial application, not a completed conversion or a Laravel Cloud support claim.
 
 - **Database:** extend original-schema tests to every newly migrated workflow. `database/source` and `tests/fixtures/mysql-source-additions.sql` include DROP statements and are disposable test inputs, not safe production migrations. Cache tables/payloads also need explicit isolation before enabling persistent native cache stores.
 - **Authentication and tokens:** admin authorization/health reporting and Sanctum tokens remain. Legacy sessions are deliberately not migrated. Native database-session reset invalidation and cookie/hash/signature behavior have targeted tests, not a blanket security certification.
-- **Public pages:** archive/year navigation, music/releases, speaking/talks/videos, uses, demo, newsletter landing/confirmation/feedback pages, complete post/series/related/navigation/tweet views, advertising selection, metadata and original JavaScript behaviors. Some navigation destinations currently return 404.
+- **Public pages:** music/releases, speaking/talks/videos, uses, demo, newsletter positive-feedback/share page and recommendation form, complete post/series/related/navigation/tweet views, advertising selection, metadata and original JavaScript behaviors. Some navigation destinations currently return 404. Newsletter archive/detail still need all source signup/SEO/testimonial presentation.
 - **Public submissions:** testimonial form/avatar upload and signed moderation, link approve-and-create-post, complete mail content and failure paths. Real log-mail delivery and SDK opt-in worker delivery are exercised; retry/exhaustion and external delivery remain. Source link submission validation is retained, but concurrent duplicate-URL submission has no database uniqueness guarantee.
 - **Publishing and operations:** one application-owned save/publish path, scheduled publishing, source CLI/jobs, schedule-monitor integration, social posting, cache/Cloudflare invalidation, backups, health checks and pruning. No partial publishing substitute is exposed.
 - **Newsletter:** transactional transport registration, newsletter draft generation and campaign synchronization. SDK registration and registration opt-in are implemented; no real newsletter API actions have run.
 - **Analytics and AI:** popular-post URL aggregation/stale fallback, GA4 registration, Anthropic tagging, OpenAI embeddings and related-post computation.
 - **Storage and images:** existing object-storage/media paths, testimonial avatar conversions, OG-image package/templates/rate-limit/queue integration, real capture and failure handling.
 - **MCP:** authenticated `/mcp/posts` transport, original nine tool schemas/behavior, Sanctum SHA-256 token lookup/expiry, admin checks and throttling. The endpoint is not implemented rather than exposed without security.
-- **Deployment validation:** the isolated Cloud test app is configured, with deployment verification tracked separately in the app thread. Object storage, external providers, long scheduler processes and durable queue-worker lifecycle remain unverified. The separate smoke app is not proof of these blog workflows.
+- **Deployment validation:** isolated Cloud HTTP/auth/search and log-mail database-worker processing are exercised, with evidence tracked in the app thread. Object storage, external providers, long scheduler processes and longer-lived queue-worker lifecycle remain unverified. The separate smoke app is not proof of these blog workflows.
 
 ## Private dependency sources
 

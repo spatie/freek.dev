@@ -169,7 +169,7 @@ async fn seed_posts() -> laravel::Result<()> {
             1,
             "A better way to work with your Laravel application",
             true,
-            "<p>This is disposable editorial content for the private migration preview. It exercises the existing blog layout without copying or reading production records.</p><h2>Keep the useful parts</h2><p>The blog brings together things learned while building applications, maintaining open source packages, and helping other developers.</p><pre><code>php artisan test</code></pre>",
+            "<p>This is disposable editorial content for the private migration preview. It exercises the existing blog layout without copying or reading production records.</p>\n<h2>Keep the useful parts</h2>\n<p>The blog brings together things learned while building applications, maintaining open source packages, and helping other developers.</p>\n<pre><code>php artisan test</code></pre>",
         ),
         (
             2,
