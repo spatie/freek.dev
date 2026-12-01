@@ -150,10 +150,7 @@ pub async fn sync_campaigns(
     .await;
     if imported > 0 {
         // An upstream failure after a committed import must not leave the public cache stale.
-        spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
-            .clear()
-            .await?;
-        crate::edge_cache::PurgeEdgeCache.dispatch().await?;
+        crate::publication::invalidate().await?;
     }
     result?;
     console.info(format!(

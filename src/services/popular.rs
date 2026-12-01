@@ -123,7 +123,7 @@ impl FetchPopularPosts {
         if let Err(error) = refresh().await {
             laravel::report(error);
         }
-        PurgeEdgeCache.dispatch().await?;
+        PurgeEdgeCache.dispatch_sync().await?;
         Ok(())
     }
 }
@@ -131,7 +131,7 @@ impl FetchPopularPosts {
 #[laravel::console::command("analytics:refresh-popular")]
 pub async fn refresh_command(console: &mut Console) -> laravel::Result<()> {
     refresh().await?;
-    PurgeEdgeCache.dispatch().await?;
-    console.info("Refreshed popular-post cache; queued edge purge");
+    PurgeEdgeCache.dispatch_sync().await?;
+    console.info("Refreshed popular-post cache and purged the edge");
     Ok(())
 }

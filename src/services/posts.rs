@@ -342,6 +342,7 @@ async fn render(post: Post) -> laravel::Result<Response> {
         })
     };
     let archived = post.archived;
+    let published = post.published;
     let tags = topics::for_posts(&[post.id])
         .await?
         .remove(&post.id)
@@ -388,8 +389,10 @@ async fn render(post: Post) -> laravel::Result<Response> {
             .headers_mut()
             .insert("site-search-do-not-index", "true".parse()?);
     }
-    response
-        .headers_mut()
-        .insert("cache-control", "private, no-store".parse()?);
+    if !published {
+        response
+            .headers_mut()
+            .insert("cache-control", "private, no-store".parse()?);
+    }
     Ok(response)
 }

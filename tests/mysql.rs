@@ -723,8 +723,8 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         );
         assert_eq!(
             laravel::db::table("rust_jobs").count().await?,
-            1,
-            "successful scheduled clear queues an edge purge"
+            0,
+            "successful scheduled clear does not require a queued edge purge"
         );
         assert_eq!(
             laravel::db::table("monitored_scheduled_tasks")

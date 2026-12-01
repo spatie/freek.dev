@@ -90,6 +90,58 @@ async fn admin_requires_the_php_authorized_email_not_the_admin_flag() {
 }
 
 #[tokio::test]
+async fn admin_content_changes_purge_without_a_queue_or_worker() {
+    use laravel::http::client;
+    let app = configured_app(|builder| {
+        builder.with_config(|config, _| {
+            config.set(freek_dev::edge_cache::EdgeCacheConfig {
+                cloud_token: "fixture-purge-token".into(),
+                cloud_environment: "fixture-environment".into(),
+                ..Default::default()
+            });
+        })
+    })
+    .await;
+    app.scope(async || db::default_connection()?.schema().drop("rust_jobs").await)
+        .await
+        .unwrap();
+    let http = app
+        .scope(async || {
+            client::fake().prevent_stray_requests().with(
+                "https://cloud.laravel.com/api/environments/fixture-environment/purge-edge-cache",
+                client::response().status(200),
+            )
+        })
+        .await;
+    let user = admin(&app).await;
+    app.post("/admin/posts")
+        .acting_as(&user)
+        .form(json!({
+            "title":"Live cache fixture","text":"Body","original_content":"true","published":"true"
+        }))
+        .await
+        .assert_status(302);
+    http.assert_sent_count(1);
+    app.post("/admin/posts/1")
+        .acting_as(&user)
+        .form(json!({
+            "title":"Edited cache fixture","text":"New body","original_content":"true"
+        }))
+        .await
+        .assert_status(302);
+    http.assert_sent_count(2);
+    app.post("/admin/posts/1/delete")
+        .acting_as(&user)
+        .await
+        .assert_status(302);
+    http.assert_sent_count(3);
+    app.post("/admin/newsletter-testimonials").acting_as(&user).form(json!({
+        "author_name":"Cache fixture","text":"Public page change","sort_order":"1","is_active":"true"
+    })).await.assert_status(302);
+    http.assert_sent_count(4);
+}
+
+#[tokio::test]
 async fn every_resource_lists_creates_edits_and_deletes_through_the_shared_components() {
     let app = app().await;
     let user = admin(&app).await;
