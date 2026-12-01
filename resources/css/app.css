@@ -2,7 +2,6 @@
 
 @import './bootstrap.css';
 @import './components/shiki.css';
-@import './components/highlight.css';
 @import './components/button.css';
 @import './components/carbon.css';
 @import './components/markup.css';
@@ -13,6 +12,7 @@
 @import './components/forms.css';
 @import './components/testimonial-ticker.css';
 @import './components/tweet.css';
+@import './components/highlight.css';
 @import './components/admin.css';
 
 @import 'tailwindcss';
