@@ -21,8 +21,6 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=10
-    env:
-      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,24 +33,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Fetch locked private dependencies
-        env:
-          SPATIE_GITHUB_TOKEN: ${{ secrets.SPATIE_GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "$SPATIE_GITHUB_TOKEN" || { echo "Set the SPATIE_GITHUB_TOKEN repository Actions secret with private dependency read access."; exit 1; }
-          helper="$RUNNER_TEMP/freek-git-credential"
-          trap 'git config --global --unset-all credential.https://github.com.helper || true; rm -f "$helper"' EXIT
-          cat > "$helper" <<'HELPER'
-          #!/bin/sh
-          if [ "$1" = get ]; then
-            printf 'username=x-access-token\npassword=%s\n' "$SPATIE_GITHUB_TOKEN"
-          fi
-          HELPER
-          chmod 700 "$helper"
-          git config --global credential.https://github.com.helper "!$helper"
-          cargo fetch --locked
+      - run: cargo fetch --locked
       - run: npm ci && npm run build && npm test
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --all-features --locked --offline -- -D warnings

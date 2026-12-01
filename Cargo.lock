@@ -4621,9 +4621,9 @@ dependencies = [
 
 [[package]]
 name = "spatie-browsershot"
-version = "1.0.1"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a91bf9b10602399016b1884bd613d5514813848c07dc10f26a7ee1eba8b07b72"
+checksum = "88607845f2ba1a11cf51a9ea6a34b1989faf23f68089680c0f3b4296fbe59062"
 dependencies = [
  "base64 0.23.1",
  "command-fds",
@@ -4677,7 +4677,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-analytics"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-analytics-rust?rev=743080cd65dc09da63c1fc254c6ed5459be64216#743080cd65dc09da63c1fc254c6ed5459be64216"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95c5594add902520ebf0736ae6fb5e38cef7503498e203000033447e41bdbf37"
 dependencies = [
  "jiff 1.0.3",
  "jsonwebtoken",
@@ -4686,6 +4687,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "spatie-laravel-package-tools",
  "thiserror 2.0.21",
  "tokio",
 ]
@@ -4693,7 +4695,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-feed"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-feed-rust?rev=92db5475346b7fb3a32a20ac6b9309c0ecf16dfb#92db5475346b7fb3a32a20ac6b9309c0ecf16dfb"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a84821620504c840145d0fe39e13362887ccfae8509f507ef224bc33430ce6b2"
 dependencies = [
  "laravel-rust",
  "serde_json",
@@ -4704,7 +4707,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-honeypot"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-honeypot-rust?rev=f2e28738e25b73a09731cb65cd7bf02f8799797c#f2e28738e25b73a09731cb65cd7bf02f8799797c"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f9f0108735728eb7c3aba566441f0a8fb32397306d420a23d5a170330fbdbbf"
 dependencies = [
  "html-escape 0.2.15",
  "laravel-rust",
@@ -4719,7 +4723,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-mailcoach-mailer"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-mailcoach-mailer-rust?rev=9e71f23b1ba7b7d5b40479d48943b939b167679d#9e71f23b1ba7b7d5b40479d48943b939b167679d"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5121720fa87584fb7129cef5b67bef65da2b14137e0e2e3fa2db99318b9c6262"
 dependencies = [
  "base64 0.22.1",
  "laravel-rust",
@@ -4733,7 +4738,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-mailcoach-sdk"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-mailcoach-sdk-rust?rev=83e2b24c21dc57b942eba9ab8ada473efb503aae#83e2b24c21dc57b942eba9ab8ada473efb503aae"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "11386daaba681fc94e39b0b84bb905967e5f6f24c9c3f51e5cb0ee2ce24e8119"
 dependencies = [
  "laravel-rust",
  "reqwest 0.13.5",
@@ -4747,7 +4753,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-markdown"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-markdown-rust?rev=f24fc7fcf2910a355831719e28c4b31502b1ce07#f24fc7fcf2910a355831719e28c4b31502b1ce07"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4a8e1157bf8dbe3f30ad44f5961017fe0b3d2f3a0b61f9e16b552dbbad122c5"
 dependencies = [
  "ammonia",
  "hex",
@@ -4765,10 +4772,12 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-missing-page-redirector"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-missing-page-redirector-rust?rev=2b8448ad4c8cffa35f1706fd98b76a2bb2469c18#2b8448ad4c8cffa35f1706fd98b76a2bb2469c18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "555dcba25bca28f1e94cfb8300b7601b6a025c64d6ab3b82cc71de8f9013db5d"
 dependencies = [
  "laravel-rust",
  "regex",
+ "spatie-laravel-package-tools",
  "thiserror 2.0.21",
  "url",
 ]
@@ -4776,7 +4785,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-og-image"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-og-image-rust?rev=43e69f9309cbef2129367b7e3606acba82c2a7d5#43e69f9309cbef2129367b7e3606acba82c2a7d5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e718dfed70efe6c893dd170b49d5c672ccaec7fcd28378e574e33509bc47953f"
 dependencies = [
  "clap",
  "futures-util",
@@ -4797,7 +4807,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-package-tools"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-package-tools-rust?rev=f6bd3392e3376617a7835b898d9b4daeae54bf55#f6bd3392e3376617a7835b898d9b4daeae54bf55"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a431947584d540352f4476ecd384a1871561e4e60de96586e5574b74f6d98c09"
 dependencies = [
  "laravel-rust",
 ]
@@ -4805,7 +4816,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-responsecache"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-responsecache-rust?rev=0c3d397d9b73115d3f0cb5eb125934905b0fd936#0c3d397d9b73115d3f0cb5eb125934905b0fd936"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b57cdf2ed619fe4a0f4740be51cb9d175f085da0cf39acacaa5477afd4d4ad8"
 dependencies = [
  "axum",
  "clap",
@@ -4825,7 +4837,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-schedule-monitor"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-schedule-monitor-rust?rev=4354ccc27978a8fead591ab078235b8b1482127c#4354ccc27978a8fead591ab078235b8b1482127c"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "21cd0dcd3011c9a0fd4456b47ba1191aaf25db3e2f2d52d83de93bd34d1bcc21"
 dependencies = [
  "cronexpr",
  "laravel-rust",
@@ -4838,7 +4851,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-site-search"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-site-search-rust?rev=58d1bdffdc8abd4237a2958fd770ee0100b8d4d7#58d1bdffdc8abd4237a2958fd770ee0100b8d4d7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4daf774eb691e26b71695489e0eefa0e7ade6da74b11f6dea0a4ded46b02e312"
 dependencies = [
  "clap",
  "ego-tree 0.10.0",
@@ -4861,7 +4875,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-suspicious-login"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-suspicious-login-rust?rev=c215cad8b8e3a6e2a9f65eb2581ae0e32a09dd93#c215cad8b8e3a6e2a9f65eb2581ae0e32a09dd93"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d22ee53aba692de4a69bef8abea300b2b3df1ce3a5de9ba10e1ca119ad095ee"
 dependencies = [
  "laravel-rust",
  "maxminddb",
@@ -4877,7 +4892,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-tags"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-tags-rust?rev=8132e95862af126546ad316c2eb1a145ec189b78#8132e95862af126546ad316c2eb1a145ec189b78"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2ddea03b1a66c5efba5e0aba1b77e3b616a7e5ecbeb7fefdbc9c9f546ca4731"
 dependencies = [
  "laravel-rust",
  "serde",
@@ -4891,7 +4907,8 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-translatable"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-translatable-rust?rev=45a60d428f0e5ee7f492546c3acf4e0436cc7453#45a60d428f0e5ee7f492546c3acf4e0436cc7453"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "de87b0172271bce05a3bfb7934b2081f740f5c83fbd6fb094e05775132f8455b"
 dependencies = [
  "laravel-rust",
  "serde",
