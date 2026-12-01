@@ -106,6 +106,6 @@ The application is runnable, but this is not a claim that every original workflo
 - External Mailcoach delivery/template wrapping, the optional Mailgun transport, real social posting, GA4 delivery, capture and AI provider behavior need separate validation. OpenAI embeddings and related-post computation remain inactive, like the commented-out source chain.
 - Long-running schedulers/workers, restart recovery, multi-replica storage and the source's detached Cloud crawl lifecycle need operational checks before activation.
 - Legacy PHP sessions are not migrated. Full original-schema coverage, remaining SEO/JavaScript details and real media conversions need further checks.
-- Independent MCP write-response and publication-date fixes are tracked separately; restructuring does not silently include them. Edge-cache restoration is also separate.
+- MCP writes return their saved result when an after-commit callback fails, while pre-commit failures roll back. Editing a published post preserves its publication date unless explicitly changed; publishing now sets the current Brussels time. Edge-cache restoration remains separate.
 
 The PHP behavior reference for the migration is `spatie/freek.dev` at `1ef00da4b032f18b1356adc1708cf0d12d4fa0c1`.

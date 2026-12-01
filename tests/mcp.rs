@@ -450,6 +450,60 @@ async fn post_tools_preserve_partial_updates_tags_schedules_resource_shapes_and_
 }
 
 #[tokio::test]
+async fn published_post_dates_survive_mcp_edits_and_accept_explicit_changes() {
+    published_dates_survive_edits(&app().await).await;
+}
+
+async fn published_dates_survive_edits(app: &Application) {
+    app.travel_to(
+        "2026-01-02T10:00:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    let created = tool(
+        app,
+        "create-post",
+        json!({"title":"Published date fixture","text":"Original body","published":true}),
+    )
+    .await;
+    let id = created["post"]["id"].clone();
+    assert_eq!(created["post"]["publish_date"], "2026-01-02T11:00:00+01:00");
+    app.travel_to(
+        "2026-07-03T14:23:41Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    for edit in [
+        json!({"id":id,"text":"Text-only edit"}),
+        json!({"id":id,"text":"Explicit original date","publish_date":"2026-01-02T11:00:00+01:00"}),
+    ] {
+        let updated = tool(app, "update-post", edit.clone()).await;
+        assert_eq!(updated["post"]["publish_date"], "2026-01-02T11:00:00+01:00");
+        assert_eq!(updated["post"]["text"], edit["text"]);
+        assert_eq!(tool(app, "get-post", json!({"id":id})).await, updated);
+    }
+    let updated = tool(
+        app,
+        "update-post",
+        json!({"id":id,"publish_date":"2025-07-06T20:13:42-04:00"}),
+    )
+    .await;
+    assert_eq!(updated["post"]["publish_date"], "2025-07-07T02:13:42+02:00");
+    assert_eq!(tool(app, "get-post", json!({"id":id})).await, updated);
+    tool(app, "delete-post", json!({"id":id,"confirm":true})).await;
+    let created = tool(app,"create-post",json!({"title":"Explicit publication date","text":"Backdated body","published":true,"publish_date":"2025-12-08T09:17:43+01:00"})).await;
+    assert_eq!(created["post"]["publish_date"], "2025-12-08T09:17:43+01:00");
+    tool(
+        app,
+        "delete-post",
+        json!({"id":created["post"]["id"],"confirm":true}),
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn finds_posts_by_all_php_filters_with_deterministic_pagination() {
     let app = app().await;
     let mut ids = Vec::new();
@@ -877,6 +931,12 @@ async fn all_nine_tools_work_with_the_original_php_mysql_schema_and_existing_row
     assert_eq!(parsed.host_str(), Some("127.0.0.1"));
     assert!(parsed.path().starts_with("/freek_migration_test"));
     let app = app_with_database(&url).await;
+    app.travel_to(
+        "2026-01-02T09:00:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
     let post = tool(
         &app,
         "create-post",
@@ -949,5 +1009,6 @@ async fn all_nine_tools_work_with_the_original_php_mysql_schema_and_existing_row
         tool(&app, "list-seen-feed-items", json!({"feed_id":id})).await["total"],
         2
     );
+    published_dates_survive_edits(&app).await;
     committed_writes_with_missing_queue(&app).await;
 }

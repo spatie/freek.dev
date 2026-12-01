@@ -346,7 +346,7 @@ async fn post_save_regenerates_editorial_html_and_bulk_delete_cleans_tag_pivots(
         .assert_dont_see("Markdown fixture");
     app.post("/admin/posts")
         .acting_as(&user)
-        .form(json!({"title":"Markdown fixture","text":"**Important**","tags":"rust, php","published":"true","publish_date":"2030-01-01T12:00:00"}))
+        .form(json!({"title":"Markdown fixture","text":"**Important**","tags":"rust, php","published":"true"}))
         .await
         .assert_status(302);
     app.scope(async || {
@@ -386,7 +386,7 @@ async fn post_save_regenerates_editorial_html_and_bulk_delete_cleans_tag_pivots(
         let post = Post::query().find(1).await?.unwrap();
         assert_eq!(
             post.publish_date.unwrap().to_string(),
-            "2026-03-30T12:23:41"
+            "2026-03-30T00:15:00"
         );
         assert!(
             post.html
@@ -399,6 +399,21 @@ async fn post_save_regenerates_editorial_html_and_bulk_delete_cleans_tag_pivots(
     })
     .await
     .unwrap();
+    app.post("/admin/posts/1")
+        .acting_as(&user)
+        .form(json!({"title":"Updated fixture","text":"**Revised**","tags":"rust","published":"true","publish_date":"2025-11-07T09:13:42"}))
+        .await
+        .assert_status(302);
+    assert_eq!(
+        app.scope(async || Post::query().find(1).await)
+            .await
+            .unwrap()
+            .unwrap()
+            .publish_date
+            .unwrap()
+            .to_string(),
+        "2025-11-07T09:13:42"
+    );
     app.post("/admin/posts/bulk-delete")
         .acting_as(&user)
         .form([("ids[]", "1")])
