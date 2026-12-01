@@ -475,6 +475,7 @@ class NativeFixtureReopenTests(unittest.TestCase):
                          "Native fixture check requires an absent, disposable exact-name database")
         copy.query(self.admin, "CREATE DATABASE " + copy.identifier(name))
         self.addCleanup(lambda: copy.query(self.admin, "DROP DATABASE " + copy.identifier(name)))
+        self.admin.select_db(name)
         user, password = "reopen_" + secrets.token_hex(8), secrets.token_urlsafe(32)
         account_host = copy.query(self.admin, "SELECT SUBSTRING_INDEX(USER(),'@',-1)")[0][0]
         copy.query(self.admin, "CREATE USER %s@%s IDENTIFIED BY %s", (user, account_host, password))
@@ -520,14 +521,16 @@ class NativeFixtureReopenTests(unittest.TestCase):
             ]:
                 with self.subTest(rejected_change=change.split()[0]):
                     saved = copy.query(connection, "SELECT migration,batch FROM migrations WHERE migration='2026_12_01_000008_upgrade_native_search'")
-                    copy.query(connection, change)
+                    # MySQL's binary-log policy requires the disposable operator for trigger DDL.
+                    actor = self.admin if "TRIGGER" in change else connection
+                    copy.query(actor, change)
                     current = baseline
                     if change.startswith("UPDATE posts"):
                         baseline = copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id")
                     rejected()
                     baseline = current
                     if undo:
-                        copy.query(connection, undo)
+                        copy.query(actor, undo)
                     elif change.startswith("UPDATE posts"):
                         copy.query(connection, "UPDATE posts SET html=%s WHERE id=1", (baseline[0][4],))
                     else:
