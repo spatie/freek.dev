@@ -16,6 +16,7 @@ mod fixture_index;
 mod fixture_reopen;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
+mod health_endpoint;
 pub mod models;
 mod newsletter;
 mod newsletter_draft;
@@ -416,5 +417,5 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                     .middleware(post_images::PostImageMetadata);
             });
         });
-    schedules::install(builder)
+    schedules::install(health_endpoint::install(builder))
 }

@@ -12,7 +12,9 @@ pub struct PublicPresentation;
 
 impl Middleware for PublicPresentation {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        if request.path() != "/up" && !request.path().starts_with("/feed") {
+        if !matches!(request.path(), "/up" | "/oh-dear-health-check-results")
+            && !request.path().starts_with("/feed")
+        {
             laravel::view::share("path", request.path());
             if request.path() == "/" || request.path().starts_with("/newsletter") {
                 laravel::view::share(
