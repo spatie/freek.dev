@@ -298,6 +298,11 @@ async fn render(post: Post) -> laravel::Result<Response> {
         .await?
         .remove(&post.id)
         .unwrap_or_default();
+    let og_template = if crate::copy_preview::enabled() {
+        String::new()
+    } else {
+        crate::post_images::template(&post, &tags)?
+    };
     let article = Article::new(post, tags, true)?;
     let share_url = format!(
         "{}{}",
@@ -319,7 +324,7 @@ async fn render(post: Post) -> laravel::Result<Response> {
     );
     let mut response = view(
         "blog::post",
-        data! { post => article, archived, previous, next, canonical, keep_reading, share_url, share_x, share_linkedin },
+        data! { post => article, archived, previous, next, canonical, keep_reading, share_url, share_x, share_linkedin, og_template },
     )
     .into_response();
     if archived {

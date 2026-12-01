@@ -16,11 +16,15 @@ pub fn install(builder: ApplicationBuilder) -> laravel::Result<ApplicationBuilde
     let newsletter = MonitoredTask::new("newsletter:sync-campaigns", "0 * * * *")?
         .timezone("Europe/Brussels")?
         .grace_minutes(10);
+    let publish = MonitoredTask::new("blog:publish-scheduled-posts", "*/10 * * * *")?
+        .timezone("Europe/Brussels")?
+        .grace_minutes(5);
     let monitor = ScheduleMonitor::new([
         crawl.clone(),
         clear.clone(),
         popular.clone(),
         newsletter.clone(),
+        publish.clone(),
     ])?
     .table_names(
         "rust_monitored_scheduled_tasks",
@@ -31,6 +35,7 @@ pub fn install(builder: ApplicationBuilder) -> laravel::Result<ApplicationBuilde
         clear.clone(),
         popular.clone(),
         newsletter.clone(),
+        publish.clone(),
     ])?
     .table_names(
         "rust_monitored_scheduled_tasks",
@@ -60,6 +65,9 @@ pub fn install(builder: ApplicationBuilder) -> laravel::Result<ApplicationBuilde
                 .on_success(purge_after_clear);
             popular.register(schedule.job(FetchPopularPosts));
             newsletter.register(schedule.command("newsletter:sync-campaigns"));
+            publish
+                .register(schedule.command("blog:publish-scheduled-posts"))
+                .without_overlapping();
         }))
 }
 

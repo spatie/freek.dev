@@ -234,13 +234,11 @@ pub async fn approve_link_and_create_post(id: i64) -> laravel::Result<Option<Dat
         }
         let publish_date = next_free_publish_date().await?;
         let text = link.text.as_deref().unwrap_or_default();
-        let html = spatie_markdown::MarkdownRenderer::new().to_html(text)?;
-        create!(Post {
+        let post = create!(Post {
             submitted_by_user_id: link.user_id,
             title: &link.title,
             slug: link.title.slug(),
             text,
-            html,
             external_url: &link.url,
             published: false,
             archived: false,
@@ -250,6 +248,7 @@ pub async fn approve_link_and_create_post(id: i64) -> laravel::Result<Option<Dat
             preview_secret: laravel::str::random(32),
         })
         .await?;
+        crate::publication::post_saved(post.id).await?;
         approve_record(&link).await?;
         Ok(Some(publish_date))
     })

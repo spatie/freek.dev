@@ -15,11 +15,15 @@ mod newsletter_draft;
 mod pages;
 mod passwords;
 pub mod popular;
+pub mod post_images;
 mod posts;
+pub mod publication;
 mod redirects;
 mod registration;
 mod schedules;
 mod search;
+pub mod social;
+pub mod tagging;
 mod topics;
 
 #[cfg_attr(
@@ -30,6 +34,9 @@ mod topics;
     )
 )]
 pub fn application() -> laravel::Result<ApplicationBuilder> {
+    let og_defaults = spatie_og_image::Config::new("http://localhost")?;
+    let disabled_capture =
+        spatie_og_image::CloudflareCapture::at_endpoint("http://127.0.0.1:9/disabled", "disabled")?;
     let builder = Application::configure()
         .with_config(|config, env| {
             // PHP sessions are intentionally not imported; keep both payloads and cookies separate.
@@ -94,6 +101,32 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 cloudflare_token: env.get("CLOUDFLARE_API_TOKEN").unwrap_or_default(),
                 cloudflare_zone: env.get("CLOUDFLARE_ZONE_ID").unwrap_or_default(),
             });
+            config.set(post_images::ImageConfig {
+                enabled: env.get("BLOG_OG_CAPTURE_ENABLED").unwrap_or(false),
+                cloudflare_account: env.get("CLOUDFLARE_ACCOUNT_ID").unwrap_or_default(),
+                cloudflare_token: env.get("CLOUDFLARE_API_TOKEN").unwrap_or_default(),
+            });
+            config.set(social::SocialConfig {
+                enabled: env.get("BLOG_SOCIAL_ENABLED").unwrap_or(false),
+                twitter_consumer_key: env.get("TWITTER_CONSUMER_KEY").unwrap_or_default(),
+                twitter_consumer_secret: env.get("TWITTER_CONSUMER_SECRET").unwrap_or_default(),
+                twitter_access_token: env.get("TWITTER_ACCESS_TOKEN").unwrap_or_default(),
+                twitter_access_token_secret: env
+                    .get("TWITTER_ACCESS_TOKEN_SECRET")
+                    .unwrap_or_default(),
+                mastodon_token: env.get("MASTODON_TOKEN").unwrap_or_default(),
+            });
+            config.set(tagging::TaggingConfig {
+                enabled: env.get("BLOG_AI_TAGGING_ENABLED").unwrap_or(false),
+                anthropic_key: env.get("ANTHROPIC_API_KEY").unwrap_or_default(),
+            });
+            let mut og = config.section::<spatie_og_image::Config>().clone();
+            og.register_routes = false;
+            og.rate_limit = Some((
+                "screenshots:cloudflare".into(),
+                laravel::rate_limit::Limit::per(1, std::time::Duration::from_secs(20)),
+            ));
+            config.set(og);
             if let Some(endpoint) = env.get::<String>("MAILCOACH_API_ENDPOINT") {
                 let mut mailcoach = config
                     .section::<spatie_mailcoach_sdk::MailcoachConfig>()
@@ -111,16 +144,21 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
         })
         .booted(|app| async move { copy_preview::validate(app.config()) })
         .with_migrations(laravel::db::migrations!("database/migrations"))
-        .with_providers(|providers| {
+        .with_providers(move |providers| {
             providers.add(spatie_translatable::service_provider());
             providers.add(spatie_suspicious_login::service_provider());
             providers.add(spatie_mailcoach_sdk::MailcoachServiceProvider);
             providers.add(spatie_mailcoach_mailer::service_provider());
+            providers.add(spatie_og_image::service_provider(
+                og_defaults,
+                disabled_capture,
+            ));
         })
         .with_events(|events, _| {
             spatie_tags::listen::<models::Post>(events);
         })
         .with_services(|services| {
+            services.singleton(|app| async move { post_images::service(app.config()) });
             services.singleton(|app| async move {
                 popular::client(app.config().section::<popular::AnalyticsConfig>())
             });
@@ -145,6 +183,7 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
             commands.add::<newsletter_draft::generate>();
             commands.add::<popular::refresh_command>();
             commands.add::<schedules::clear>();
+            commands.add::<publication::publish_scheduled>();
         })
         .with_views(|views, _| {
             views.namespace("blog", laravel::embed!("resources/views"));
@@ -241,7 +280,10 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 route.get("/legal", pages::static_page);
                 route.get("/music", pages::music);
                 route.get("/speaking", pages::speaking);
-                route.get("/uses", posts::uses);
+                route
+                    .get("/uses", posts::uses)
+                    .middleware(post_images::PostImageMetadata);
+                route.get("/og-image/{filename}", post_images::image);
                 route.get("/demo", posts::index);
                 route.get("/archive", pages::archive);
                 route.get("/archive/{year}", pages::archive);
@@ -276,7 +318,9 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 }
                 route.get("/newsletter/archive", newsletter::archive);
                 route.get("/newsletter/archive/{slug}", newsletter::campaign);
-                route.get("/{post}", posts::show);
+                route
+                    .get("/{post}", posts::show)
+                    .middleware(post_images::PostImageMetadata);
             });
         });
     schedules::install(builder)

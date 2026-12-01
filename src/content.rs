@@ -89,6 +89,10 @@ pub fn tagged_url(value: &str, campaign: &str) -> String {
     tagged_url_with(value, "freek.dev", "referral", campaign)
 }
 
+pub fn social_url(value: &str, network: &str, campaign: &str) -> String {
+    tagged_url_with(value, network, "social", campaign)
+}
+
 fn tagged_url_with(value: &str, source: &str, medium: &str, campaign: &str) -> String {
     let Ok(url) = url::Url::parse(value) else {
         return value.to_owned();

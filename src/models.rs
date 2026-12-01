@@ -19,6 +19,11 @@ pub struct Post {
     #[default]
     pub send_automated_tweet: bool,
     pub author_twitter_handle: Option<String>,
+    #[default]
+    pub tweet_sent: bool,
+    #[default]
+    pub toot_sent: bool,
+    pub tweet_url: Option<String>,
     pub shared_tweet_url: Option<String>,
     pub shared_tweet_text: Option<String>,
     pub shared_tweet_author: Option<String>,

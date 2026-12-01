@@ -11,6 +11,886 @@ use wiremock::{
     matchers::{method, path, query_param},
 };
 
+async fn publication_app(providers: bool, copy: bool) -> Application {
+    let app = freek_dev::application()
+        .unwrap()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("BLOG_READONLY_COPY", if copy { "true" } else { "false" })
+        .with_env(
+            "BLOG_SOCIAL_ENABLED",
+            if providers { "true" } else { "false" },
+        )
+        .with_env(
+            "BLOG_AI_TAGGING_ENABLED",
+            if providers { "true" } else { "false" },
+        )
+        .with_env(
+            "BLOG_OG_CAPTURE_ENABLED",
+            if providers { "true" } else { "false" },
+        )
+        .with_env("CLOUDFLARE_ACCOUNT_ID", "fixture-account")
+        .with_env("CLOUDFLARE_API_TOKEN", "fixture-capture-token")
+        .with_config(|config, _| {
+            config.app.url = "http://localhost".into();
+            config.queue.default = "database".into();
+            let mut connection = ConnectionConfig::new("sqlite::memory:");
+            connection.max_connections = 1;
+            config.database.default = "test".into();
+            config.database.add_connection("test", connection);
+            config.set(freek_dev::edge_cache::EdgeCacheConfig::default());
+            let mut social = config.section::<freek_dev::social::SocialConfig>().clone();
+            social.twitter_consumer_key = "fixture-consumer".into();
+            social.twitter_consumer_secret = "fixture &consumer/secret".into();
+            social.twitter_access_token = "fixture-access".into();
+            social.twitter_access_token_secret = "fixture+access=secret".into();
+            social.mastodon_token = "fixture-mastodon".into();
+            config.set(social);
+            let mut tagging = config
+                .section::<freek_dev::tagging::TaggingConfig>()
+                .clone();
+            tagging.anthropic_key = "fixture-anthropic".into();
+            config.set(tagging);
+            config.section_mut::<spatie_og_image::Config>().image.scale = 1;
+        })
+        .create();
+    app.scope(freek_dev::fixtures::schema).await.unwrap();
+    app
+}
+
+#[tokio::test]
+async fn publication_replaces_missing_and_future_dates_and_invalidates_only_blog_cache() {
+    use freek_dev::{models::Post, publication::publish_post};
+    use laravel::{
+        db::{self, values},
+        model::create,
+        time::ToSpan,
+    };
+    let app = publication_app(false, false).await;
+    app.travel_to(
+        "2026-03-29T22:15:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    let http = app
+        .scope(async || client::fake().prevent_stray_requests())
+        .await;
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_dont_see("Newly published");
+    app.scope(async || {
+        laravel::cache::put("unrelated-publication-cache", "keep", 1.days()).await?;
+        for id in [1_i64, 2] {
+            create!(Post {
+                id,
+                title: "Newly published",
+                slug: format!("publish-{id}"),
+                text: "A **real** body",
+                published: false,
+                archived: false,
+                original_content: true,
+                preview_secret: "fixture-preview"
+            })
+            .await?;
+        }
+        db::table("posts")
+            .filter(db::col("id").eq(2_i64))
+            .update(values! {publish_date:"2030-01-01 12:00:00"})
+            .await?;
+        publish_post(1).await?;
+        publish_post(2).await?;
+        for post in Post::query().get().await? {
+            assert!(post.published);
+            assert_eq!(
+                post.publish_date.unwrap().to_string(),
+                "2026-03-30T00:15:00"
+            );
+            assert!(post.html.unwrap().contains("<strong>real</strong>"));
+        }
+        assert_eq!(
+            laravel::cache::get::<String>("unrelated-publication-cache").await?,
+            Some("keep".into())
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.get("/").await.assert_ok().assert_see("Newly published");
+    app.command("queue:work database --stop-when-empty --max-time=5")
+        .await
+        .assert_successful();
+    http.assert_nothing_sent();
+}
+
+#[tokio::test]
+async fn scheduled_publication_observes_due_boundary_brussels_dst_and_is_repeat_safe() {
+    use freek_dev::models::Post;
+    use laravel::model::create;
+    for (now, due, future) in [
+        (
+            "2026-01-06T13:04:30Z",
+            "2026-01-06T14:04:30",
+            "2026-01-06T14:04:31",
+        ),
+        (
+            "2026-07-07T12:04:30Z",
+            "2026-07-07T14:04:30",
+            "2026-07-07T14:04:31",
+        ),
+        (
+            "2026-10-25T00:45:00Z",
+            "2026-10-25T01:30:00",
+            "2026-10-25T02:30:00",
+        ),
+        (
+            "2026-03-29T01:15:00Z",
+            "2026-03-29T01:59:00",
+            "2026-03-29T02:30:00",
+        ),
+    ] {
+        let app = publication_app(false, false).await;
+        app.travel_to(now.parse::<laravel::time::Timestamp>().unwrap())
+            .freeze_time();
+        let http = app
+            .scope(async || client::fake().prevent_stray_requests())
+            .await;
+        app.scope(async || {
+            for id in 1_i64..=5 {
+                create!(Post {
+                    id,
+                    title: format!("Scheduled {id}"),
+                    slug: format!("scheduled-{id}"),
+                    published: id == 4,
+                    archived: id == 5,
+                    original_content: true,
+                    preview_secret: "fixture-preview"
+                })
+                .await?;
+            }
+            for (id, date) in [(1_i64, due), (2, future), (4, due), (5, due)] {
+                Post::query()
+                    .filter(Post::id.eq(id))
+                    .update()
+                    .publish_date(date.parse::<laravel::time::civil::DateTime>()?)
+                    .await?;
+            }
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        app.command("blog:publish-scheduled-posts")
+            .await
+            .assert_successful()
+            .assert_error_output_contains("Published 2 scheduled posts");
+        app.command("blog:publish-scheduled-posts")
+            .await
+            .assert_successful()
+            .assert_error_output_contains("Published 0 scheduled posts");
+        app.scope(async || {
+            for id in 1_i64..=5 {
+                assert_eq!(
+                    Post::query().find(id).await?.unwrap().published,
+                    matches!(id, 1 | 4 | 5),
+                    "{now}: {id}"
+                );
+            }
+            assert_eq!(laravel::db::table("rust_jobs").count().await?, 2);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        http.assert_nothing_sent();
+    }
+}
+
+#[tokio::test]
+async fn post_saved_renders_series_siblings_and_rollback_discards_side_effects() {
+    use freek_dev::{models::Post, publication::post_saved};
+    use laravel::{db, model::create};
+    let app = publication_app(false, false).await;
+    app.scope(async || {
+        for id in 1_i64..=3 {
+            create!(Post {
+                id,
+                title: format!("Exploring part {id}"),
+                slug: format!("series-{id}"),
+                text: "[series-toc]\n\n[series-next-post]",
+                series_slug: "fixture-series",
+                published: false,
+                archived: id == 3,
+                original_content: true,
+                preview_secret: "fixture-preview"
+            })
+            .await?;
+        }
+        post_saved(2).await?;
+        let first = Post::query().find(1_i64).await?.unwrap().html.unwrap();
+        assert!(first.contains("/2-series-2"));
+        assert!(first.contains("Part 2"));
+        assert!(first.contains("you are here"));
+        assert!(!first.contains("Part 3"));
+        assert!(!first.contains("[series-"));
+        let document = scraper::Html::parse_fragment(&first);
+        let links = scraper::Selector::parse("ul li a[href='/2-series-2']").unwrap();
+        assert_eq!(
+            document.select(&links).count(),
+            1,
+            "series links must render as HTML, not a Markdown code block"
+        );
+        assert_eq!(db::table("rust_jobs").count().await?, 1);
+        let result = db::transaction(async |_| {
+            post_saved(1).await?;
+            Err::<(), _>(laravel::Error::msg("rollback fixture"))
+        })
+        .await;
+        assert!(result.is_err());
+        assert_eq!(db::table("rust_jobs").count().await?, 1);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn publication_social_workers_delay_deduplicate_and_keep_attribution_and_utm() {
+    use freek_dev::{
+        models::Post,
+        publication::publish_post,
+        social::{TootPost, TweetPost},
+    };
+    use laravel::{model::create, time::ToSpan};
+    use spatie_tags::{HasTags, Tags};
+    let app = publication_app(true, false).await;
+    app.travel_to(
+        "2026-01-06T12:00:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    let http = app
+        .scope(async || {
+            client::fake()
+                .prevent_stray_requests()
+                .with(
+                    "https://api.twitter.com/2/tweets",
+                    client::response().body(r#"{"data":{"id":"12345"}}"#),
+                )
+                .with(
+                    "https://phpc.social/api/v1/statuses",
+                    client::response().body(r#"{"id":"98765"}"#),
+                )
+        })
+        .await;
+    app.scope(async || {
+        let post = create!(Post {
+            id: 1_i64,
+            title: "A useful package",
+            slug: "package",
+            text: "Body",
+            external_url: "https://ohdear.app/blog/new?sort=recent#example",
+            author_twitter_handle: "author",
+            send_automated_tweet: true,
+            published: false,
+            archived: false,
+            original_content: false,
+            preview_secret: "fixture-preview"
+        })
+        .await?;
+        post.taggable()
+            .sync_names(&Tags::new("en")?, &["php", "open source"], None)
+            .await?;
+        publish_post(post.id).await?;
+        // Run only the default queue: capture has its own og-images queue.
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.command("queue:work database --stop-when-empty --max-time=5")
+        .await
+        .assert_successful();
+    http.assert_nothing_sent();
+    app.travel(std::time::Duration::from_secs(20));
+    app.command("queue:work database --stop-when-empty --max-time=5")
+        .await
+        .assert_successful();
+    http.assert_sent_count(2);
+    let sent = http.recorded();
+    let tweet = &sent
+        .iter()
+        .find(|(request, _)| request.url().contains("api.twitter.com"))
+        .unwrap()
+        .0;
+    let header = tweet
+        .headers()
+        .get("authorization")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    let oauth: std::collections::HashMap<_, _> = header
+        .strip_prefix("OAuth ")
+        .unwrap()
+        .split(", ")
+        .map(|field| {
+            let (key, value) = field.split_once('=').unwrap();
+            let encoded = format!("value={}", value.trim_matches('"'));
+            (
+                key,
+                url::form_urlencoded::parse(encoded.as_bytes())
+                    .next()
+                    .unwrap()
+                    .1
+                    .into_owned(),
+            )
+        })
+        .collect();
+    // Independently specified RFC 5849 base string, including reserved characters in secrets.
+    use base64::Engine;
+    use hmac::{KeyInit, Mac};
+    let base = format!(
+        "POST&https%3A%2F%2Fapi.twitter.com%2F2%2Ftweets&oauth_consumer_key%3Dfixture-consumer%26oauth_nonce%3D{}%26oauth_signature_method%3DHMAC-SHA1%26oauth_timestamp%3D1767700820%26oauth_token%3Dfixture-access%26oauth_version%3D1.0",
+        oauth["oauth_nonce"]
+    );
+    let mut mac = hmac::Hmac::<sha1::Sha1>::new_from_slice(
+        b"fixture%20%26consumer%2Fsecret&fixture%2Baccess%3Dsecret",
+    )
+    .unwrap();
+    mac.update(base.as_bytes());
+    assert_eq!(
+        oauth["oauth_signature"],
+        base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes())
+    );
+    assert!(
+        tweet
+            .headers()
+            .get("authorization")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("OAuth oauth_consumer_key=\"fixture-consumer\"")
+    );
+    assert_eq!(
+        tweet.json::<serde_json::Value>().unwrap()["text"],
+        "🔗 A useful package (by @author)\nhttps://ohdear.app/blog/new?sort=recent&utm_source=twitter&utm_medium=social&utm_campaign=blogpost-1-package#example\n#opensource #php"
+    );
+    http.assert_sent(|request| {
+        request.url().contains("phpc.social")
+            && request.has_header("authorization", "Bearer fixture-mastodon")
+            && request.has_header("Idempotency-Key", "freek-dev-post-1")
+            && request.json::<serde_json::Value>().unwrap()["status"]
+                .as_str()
+                .unwrap()
+                .contains("utm_source=mastodon")
+    });
+    app.scope(async || {
+        let post = Post::query().find(1_i64).await?.unwrap();
+        assert!(post.tweet_sent && post.toot_sent);
+        assert_eq!(
+            post.tweet_url.as_deref(),
+            Some("https://twitter.com/freekmurze/status/12345")
+        );
+        assert_eq!(
+            post.publish_date.unwrap().to_string(),
+            "2026-01-06T13:00:00",
+            "social bookkeeping must not republish"
+        );
+        TweetPost { id: 1 }.dispatch().delay(0.seconds()).await?;
+        TootPost { id: 1 }.dispatch().await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.command("queue:work database --stop-when-empty --max-time=5")
+        .await
+        .assert_successful();
+    http.assert_sent_count(2);
+}
+
+#[tokio::test]
+async fn social_skips_opted_out_shared_and_legacy_tweets_and_does_not_mark_rejections_sent() {
+    use freek_dev::{
+        models::Post,
+        social::{TootPost, TweetPost},
+    };
+    use laravel::model::create;
+    use spatie_tags::{HasTags, Tags};
+    let app = publication_app(true, false).await;
+    let http = app
+        .scope(async || {
+            client::fake()
+                .prevent_stray_requests()
+                .with(
+                    "https://api.twitter.com/2/tweets",
+                    client::response().status(403),
+                )
+                .with(
+                    "https://phpc.social/api/v1/statuses",
+                    client::response().status(503),
+                )
+        })
+        .await;
+    app.scope(async || {
+        for id in 1_i64..=5 {
+            let post = create!(Post {
+                id,
+                title: "Social controls",
+                slug: format!("social-{id}"),
+                send_automated_tweet: id != 1,
+                published: id != 4,
+                archived: false,
+                original_content: true,
+                preview_secret: "fixture-preview"
+            })
+            .await?;
+            if id == 2 {
+                Post::query()
+                    .filter(Post::id.eq(id))
+                    .update()
+                    .shared_tweet_url("https://x.com/fixture/status/1")
+                    .await?;
+            }
+            if id == 3 {
+                post.taggable()
+                    .sync_names(&Tags::new("en")?, &["tweet"], None)
+                    .await?;
+            }
+            TweetPost { id }.dispatch().await?;
+            TootPost { id }.dispatch().await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.command("queue:work database --stop-when-empty --max-time=5")
+        .await
+        .assert_successful();
+    http.assert_sent_count(2);
+    app.scope(async || {
+        let post = Post::query().find(5_i64).await?.unwrap();
+        assert!(!post.tweet_sent && !post.toot_sent);
+        assert_eq!(
+            laravel::db::table("rust_failed_jobs").count().await?,
+            1,
+            "Twitter rejection is not automatically retried"
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn post_tagging_normalizes_ai_tags_and_skips_existing_tags() {
+    use freek_dev::{models::Post, tagging::GeneratePostTags};
+    use laravel::model::create;
+    use spatie_tags::{HasTags, Tags};
+    let app = publication_app(true, false).await;
+    let http=app.scope(async || client::fake().prevent_stray_requests().with("https://api.anthropic.com/v1/messages",client::response().body(r#"{"content":[{"type":"tool_use","name":"post_tags","input":{"tags":[" Laravel ","PHP","tweet",""]}}]}"#))).await;
+    app.scope(async || {
+        for id in 1_i64..=3 {
+            let post = create!(Post {
+                id,
+                title: "Testing the SDK upgrade",
+                slug: format!("tag-{id}"),
+                text: "Laravel and PHP.",
+                published: id != 3,
+                archived: false,
+                original_content: true,
+                preview_secret: "fixture-preview"
+            })
+            .await?;
+            if id == 2 {
+                post.taggable()
+                    .sync_names(&Tags::new("en")?, &["existing-tag"], None)
+                    .await?;
+            }
+            GeneratePostTags { id }.dispatch().await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.command("queue:work database --stop-when-empty --max-time=5")
+        .await
+        .assert_successful();
+    http.assert_sent_count(1).assert_sent(|request| {
+        request.has_header("x-api-key", "fixture-anthropic")
+            && request.json::<serde_json::Value>().unwrap()["model"] == "claude-haiku-4-5-20251001"
+    });
+    app.get("/topics/laravel")
+        .await
+        .assert_ok()
+        .assert_see("Testing the SDK upgrade");
+    app.get("/topics/php")
+        .await
+        .assert_ok()
+        .assert_see("Testing the SDK upgrade");
+    app.scope(async || {
+        let tags = Post::query()
+            .find(1_i64)
+            .await?
+            .unwrap()
+            .taggable()
+            .tags()
+            .get()
+            .await?;
+        assert_eq!(tags.len(), 2);
+        GeneratePostTags { id: 1 }.dispatch().await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.command("queue:work database --stop-when-empty --max-time=5")
+        .await
+        .assert_successful();
+    http.assert_sent_count(1);
+}
+
+#[tokio::test]
+async fn post_images_queue_once_stream_storage_and_reuse_publication_snapshot() {
+    use freek_dev::{models::Post, publication::publish_post};
+    use laravel::{model::create, storage};
+    let app = publication_app(true, false).await;
+    let disk = app.scope(async || storage::fake("public").unwrap()).await;
+    let bytes = include_bytes!("../public/images/og-image.jpg").to_vec();
+    let http = app
+        .scope(async || {
+            client::fake().prevent_stray_requests().with(
+                "https://api.cloudflare.com/*",
+                client::response().body(bytes.clone()),
+            )
+        })
+        .await;
+    app.scope(async || {
+        create!(Post {
+            id: 1_i64,
+            title: "A <safe> post",
+            slug: "image",
+            text: "Body",
+            published: false,
+            archived: false,
+            original_content: true,
+            preview_secret: "fixture-preview"
+        })
+        .await?;
+        publish_post(1).await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    let html = app.get("/1-image").await;
+    html.assert_ok();
+    let html = html.text();
+    let document = scraper::Html::parse_document(&html);
+    let selector = scraper::Selector::parse("meta[property='og:image']").unwrap();
+    let url = document
+        .select(&selector)
+        .next()
+        .unwrap()
+        .value()
+        .attr("content")
+        .unwrap();
+    let path = url::Url::parse(url).unwrap().path().to_owned();
+    app.get(&path)
+        .await
+        .assert_redirect_to("http://localhost/images/og-image.jpg")
+        .assert_header("cache-control", "no-store");
+    app.get(&path).await.assert_status(302);
+    app.get("/og-image/unknown.jpeg").await.assert_not_found();
+    app.scope(async || {
+        assert_eq!(
+            laravel::db::table("rust_jobs")
+                .filter(laravel::db::col("queue").eq("og-images"))
+                .count()
+                .await?,
+            2,
+            "one post job and one unique image job"
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    http.assert_nothing_sent();
+    app.command("queue:work database --queue=og-images --stop-when-empty --max-time=5")
+        .await
+        .assert_successful();
+    http.assert_sent_count(1).assert_sent(|request| {
+        let body: serde_json::Value = request.json().unwrap();
+        request.has_header("authorization", "Bearer fixture-capture-token")
+            && body["viewport"] == json!({"width":1200,"height":630,"deviceScaleFactor":1})
+            && body["html"].as_str().unwrap().contains("&lt;safe&gt;")
+    });
+    let response = app.get(&path).await;
+    response
+        .assert_ok()
+        .assert_header("content-type", "image/jpeg");
+    app.scope(async || {
+        disk.assert_contents(
+            &format!("og-images/{}", path.rsplit('/').next().unwrap()),
+            bytes,
+        )
+        .await;
+        assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn post_and_cached_image_jobs_share_limits_and_keep_draft_access_private() {
+    use freek_dev::{
+        models::Post,
+        post_images::{GenerateCachedImage, GeneratePostImage},
+    };
+    use laravel::{model::create, storage, time::ToSpan};
+    use spatie_tags::{HasTags, Tags};
+    let app = publication_app(true, false).await;
+    app.travel_to(
+        "2026-01-06T12:00:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    app.scope(async || storage::fake("public").unwrap()).await;
+    let http = app
+        .scope(async || {
+            client::fake().prevent_stray_requests().with(
+                "https://api.cloudflare.com/*",
+                client::response().body(include_bytes!("../public/images/og-image.jpg").to_vec()),
+            )
+        })
+        .await;
+    app.scope(async || {
+        for id in 1_i64..=4 {
+            let post = create!(Post {
+                id,
+                title: format!("Card {id}"),
+                slug: format!("card-{id}"),
+                published: id != 2,
+                archived: false,
+                original_content: true,
+                shared_tweet_url: if id == 4 {
+                    Some("https://x.com/example/status/123")
+                } else {
+                    None
+                },
+                preview_secret: "draft-access-fixture"
+            })
+            .await?;
+            if id == 3 {
+                post.taggable()
+                    .sync_names(&Tags::new("en")?, &["tweet"], None)
+                    .await?;
+            }
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.job(GeneratePostImage { id: 1 })
+        .await
+        .assert_succeeded();
+    app.get("/2-card-2").await.assert_not_found();
+    app.get("/2-card-2?ogimage").await.assert_not_found();
+    let page = app
+        .get("/2-card-2?preview_secret=draft-access-fixture")
+        .await;
+    page.assert_ok();
+    let html = page.text();
+    let document = scraper::Html::parse_document(&html);
+    let selector = scraper::Selector::parse("meta[property='og:image']").unwrap();
+    let url = url::Url::parse(
+        document
+            .select(&selector)
+            .next()
+            .unwrap()
+            .value()
+            .attr("content")
+            .unwrap(),
+    )
+    .unwrap();
+    let filename = url.path_segments().unwrap().next_back().unwrap().to_owned();
+    app.job(GenerateCachedImage {
+        filename,
+        owner: "fixture-pending-owner".into(),
+    })
+    .await
+    .assert_released_after(20.seconds());
+    http.assert_sent_count(1);
+    app.travel(std::time::Duration::from_secs(20));
+    app.job(GeneratePostImage { id: 2 })
+        .await
+        .assert_succeeded();
+    app.get(url.path()).await.assert_ok();
+    app.job(GeneratePostImage { id: 2 })
+        .await
+        .assert_succeeded();
+    for id in [3, 4] {
+        let page = app.get(format!("/{id}-card-{id}")).await;
+        page.assert_ok().assert_dont_see("data-og-image");
+        app.job(GeneratePostImage { id }).await.assert_succeeded();
+    }
+    http.assert_sent_count(2);
+    for (request, _) in http.recorded() {
+        let body: serde_json::Value = request.json().unwrap();
+        let html = body["html"].as_str().unwrap();
+        assert!(!html.contains("preview_secret") && !html.contains("draft-access-fixture"));
+    }
+}
+
+#[tokio::test]
+async fn image_jobs_release_provider_limits_and_surface_permanent_capture_errors() {
+    use freek_dev::{models::Post, post_images::GeneratePostImage};
+    use laravel::{model::create, storage, time::ToSpan};
+    for (status, message, delay) in [
+        (429, "Rate limit exceeded", Some(60)),
+        (429, "Browser time limit exceeded for today", Some(3600)),
+        (403, "Authentication error", None),
+    ] {
+        let app = publication_app(true, false).await;
+        let disk = app.scope(async || storage::fake("public").unwrap()).await;
+        let http = app.scope(async || client::fake().prevent_stray_requests().with(
+            "https://api.cloudflare.com/*",
+            client::response().status(status).body(json!({"success":false,"errors":[{"code":if status==403 {10000} else {2001},"message":message}]}).to_string()),
+        )).await;
+        app.scope(async || {
+            create!(Post {
+                id: 1_i64,
+                title: "Capture failure",
+                slug: "capture",
+                text: "Body",
+                published: true,
+                archived: false,
+                original_content: true,
+                preview_secret: "fixture-preview"
+            })
+            .await?;
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        let result = app.job(GeneratePostImage { id: 1 }).await;
+        if let Some(seconds) = delay {
+            result.assert_released_after(seconds.seconds());
+        } else {
+            result.assert_failed();
+        }
+        http.assert_sent_count(1);
+        app.scope(async || {
+            let mut files = disk.files("og-images");
+            assert!(
+                std::future::poll_fn(|cx| files.as_mut().poll_next(cx))
+                    .await
+                    .is_none()
+            );
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn post_tagging_provider_failure_retries_without_writing_tags() {
+    use freek_dev::{models::Post, tagging::GeneratePostTags};
+    use laravel::model::create;
+    let app = publication_app(true, false).await;
+    let http = app
+        .scope(async || {
+            client::fake().prevent_stray_requests().with(
+                "https://api.anthropic.com/v1/messages",
+                client::response().status(503),
+            )
+        })
+        .await;
+    app.scope(async || {
+        create!(Post {
+            id: 1_i64,
+            title: "Tag failure",
+            slug: "tag-failure",
+            published: true,
+            archived: false,
+            original_content: true,
+            preview_secret: "fixture-preview"
+        })
+        .await?;
+        GeneratePostTags { id: 1 }.dispatch().await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.command("queue:work database --stop-when-empty --max-time=5")
+        .await
+        .assert_successful();
+    http.assert_sent_count(1);
+    app.scope(async || {
+        assert_eq!(laravel::db::table("tags").count().await?, 0);
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 1);
+        assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn publication_defaults_and_copy_mode_never_contact_providers() {
+    use freek_dev::{
+        models::Post,
+        post_images::GeneratePostImage,
+        publication::{post_saved, publish_post},
+        social::TweetPost,
+        tagging::GeneratePostTags,
+    };
+    use laravel::model::create;
+    for copy in [false, true] {
+        let app = publication_app(copy, copy).await;
+        let http = app
+            .scope(async || client::fake().prevent_stray_requests())
+            .await;
+        app.scope(async || {
+            create!(Post {
+                id: 1_i64,
+                title: "Safe fixture",
+                slug: "safe",
+                published: true,
+                archived: false,
+                original_content: true,
+                preview_secret: "fixture-preview"
+            })
+            .await?;
+            if copy {
+                assert!(post_saved(1).await.is_err());
+                assert!(publish_post(1).await.is_err());
+            } else {
+                post_saved(1).await?;
+            }
+            TweetPost { id: 1 }.dispatch().await?;
+            GeneratePostTags { id: 1 }.dispatch().await?;
+            GeneratePostImage { id: 1 }.dispatch().await?;
+            assert!(!freek_dev::post_images::command_allowed(
+                &laravel::config(),
+                &["og-image:generate".into()]
+            ));
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        if copy {
+            app.command("blog:publish-scheduled-posts")
+                .await
+                .assert_failed();
+            app.command("schedule:list")
+                .await
+                .assert_successful()
+                .assert_output_missing("blog:publish-scheduled-posts");
+        }
+        app.command("queue:work database --queue=default,og-images --stop-when-empty --max-time=5")
+            .await
+            .assert_successful();
+        http.assert_nothing_sent();
+    }
+}
+
 async fn app(endpoint: String) -> (Application, Arc<Mutex<Vec<String>>>) {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let captured = reports.clone();
@@ -921,13 +1801,14 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
         let monitor =
             laravel::container::resolve::<spatie_schedule_monitor::ScheduleMonitor>().await?;
         let tasks = monitor.tasks().await?;
-        assert_eq!(tasks.len(), 4);
+        assert_eq!(tasks.len(), 5);
         assert!(tasks.iter().all(|task| task.timezone == "Europe/Brussels"));
         for (name, cron, grace) in [
             ("site-search:crawl", "0 2 * * 1", 10),
             ("responsecache:clear", "0 0 * * *", 5),
             ("popular-posts", "0 4,16 * * *", 5),
             ("newsletter:sync-campaigns", "0 * * * *", 10),
+            ("blog:publish-scheduled-posts", "*/10 * * * *", 5),
         ] {
             let task = tasks.iter().find(|task| task.name == name).unwrap();
             assert_eq!(task.cron_expression, cron);

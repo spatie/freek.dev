@@ -7,6 +7,10 @@ fn main() -> std::process::ExitCode {
                     eprintln!("Command disabled in the read-only database copy");
                     return std::process::ExitCode::FAILURE;
                 }
+                if !freek_dev::post_images::command_allowed(application.config(), &arguments) {
+                    eprintln!("OG commands require explicit capture opt-in");
+                    return std::process::ExitCode::FAILURE;
+                }
                 if freek_dev::copy_preview::validate(application.config()).is_err() {
                     eprintln!("Unsafe read-only copy configuration");
                     return std::process::ExitCode::FAILURE;

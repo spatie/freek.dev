@@ -597,7 +597,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     app.scope(async || {
         let monitor =
             laravel::container::resolve::<spatie_schedule_monitor::ScheduleMonitor>().await?;
-        assert_eq!(monitor.tasks().await?.len(), 4);
+        assert_eq!(monitor.tasks().await?.len(), 5);
         let logs = monitor.logs("responsecache:clear").await?;
         assert_eq!(
             logs.iter().map(|log| log.kind.as_str()).collect::<Vec<_>>(),
@@ -809,4 +809,43 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
             .assert_status(302);
         app.get(edit).acting_as(&admin).await.assert_status(404);
     }
+    app.travel_to(
+        "2026-12-01T13:00:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    app.command("blog:publish-scheduled-posts")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        let post = Post::query()
+            .filter(Post::external_url.eq("https://example.test/mysql-submission"))
+            .first()
+            .await?
+            .unwrap();
+        assert!(post.published);
+        assert_eq!(
+            post.publish_date.unwrap().to_string(),
+            "2026-12-01T14:00:00"
+        );
+        assert!(!post.tweet_sent && !post.toot_sent);
+        assert!(
+            post.html
+                .as_deref()
+                .unwrap()
+                .contains("<strong>Helpful</strong>")
+        );
+        assert!(!post.html.as_deref().unwrap().contains("<script>"));
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.command("queue:work database --stop-when-empty --max-time=10")
+        .await
+        .assert_successful();
+    app.command("blog:publish-scheduled-posts")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Published 0 scheduled posts");
 }

@@ -12,6 +12,7 @@
   <meta name="twitter:creator" content="@freekmurze">
 {% endblock %}
 {% block content %}
+{{ og_template|safe }}
 <article class="mb-8">
   {% with heading = 'h1', post_url = none, show_original_context = true, show_tags = true %}{% include 'blog::post-header' %}{% endwith %}
   {% if archived %}<p class="bg-yellow-50 p-4 mb-6">This post has been archived.</p>{% endif %}

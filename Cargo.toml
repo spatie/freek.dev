@@ -14,6 +14,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 sha1 = "0.11"
+hmac = "0.13"
 hex = "0.4"
 url = "2"
 spatie-markdown = { git = "https://github.com/spatie/laravel-markdown-rust", rev = "6e74330c654c7f4d90cef63e146f6ba5fb10b42f" }
@@ -34,6 +35,7 @@ regex = "1"
 html-escape = "0.2"
 scraper = "0.24"
 spatie-crawler = "=0.2.2"
+spatie-laravel-og-image = { git = "https://github.com/spatie/laravel-og-image-rust", rev = "5101a203f814e7b68def55e0ca63bae437308a4e" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
