@@ -8,6 +8,8 @@ pub mod copy_preview;
 pub mod edge_cache;
 mod feeds;
 #[cfg(feature = "fixtures")]
+mod fixture_reopen;
+#[cfg(feature = "fixtures")]
 pub mod fixtures;
 pub mod models;
 mod newsletter;
@@ -181,6 +183,7 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
             {
                 commands.add::<fixtures::fixture_command>();
                 commands.add::<fixtures::cloud_command>();
+                commands.add::<fixture_reopen::reopen>();
             }
             commands.add::<search::Crawl>();
             commands.add::<newsletter::sync_campaigns>();

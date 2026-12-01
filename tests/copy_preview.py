@@ -11,6 +11,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -26,6 +27,7 @@ copy = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = copy
 spec.loader.exec_module(copy)
 import cloud_copy_runtime as cloud
+import dump_file
 SPOOL = ROOT / ".amp/in/orb-backup"
 
 
@@ -393,6 +395,162 @@ class LocalCopyTests(unittest.TestCase):
         finally:
             with self.source.connect() as connection:
                 copy.query(connection, "DROP TABLE unknown_secret")
+
+    def supplied_dump(self):
+        executable = copy.shutil.which("mariadb-dump") or copy.shutil.which("mysqldump")
+        arguments = [executable, "--single-transaction", "--quick", "--skip-lock-tables",
+                     "--no-create-info", "--complete-insert", "--skip-triggers", "--compact",
+                     "--skip-add-locks", "--skip-disable-keys", "--skip-no-autocommit", "--hex-blob", "--no-tablespaces",
+                     "--default-character-set=utf8mb4", "--tz-utc", "--protocol=TCP",
+                     "--host=127.0.0.1", "--user=" + self.source.user, self.source.database]
+        if "MariaDB" not in subprocess.check_output([executable, "--version"], text=True):
+            arguments.insert(1, "--set-gtid-purged=OFF")
+        return subprocess.check_output(arguments, env={**os.environ, "MYSQL_PWD": self.source.password}, stderr=subprocess.PIPE)
+
+    def test_supplied_plain_and_gzip_files_roundtrip_real_dump_literals_and_native_migrations(self):
+        control = "Freek's \\ path;\nUSE mysql; /*!50000 evil */ 🐘"
+        with self.source.connect() as connection:
+            copy.query(connection, "UPDATE posts SET text=%s WHERE id=81", (control,))
+        sql = self.supplied_dump()
+        for compressed in (False, True):
+            if compressed:
+                self.setUp()
+            with self.subTest(gzip=compressed), tempfile.TemporaryDirectory(dir="/dev/shm", prefix="freek-fixture-") as directory:
+                path = Path(directory) / "fixture.input"
+                path.write_bytes(gzip.compress(sql) if compressed else sql)
+                path.chmod(0o600)
+                transfer = dump_file.import_file(path, self.target, SPOOL, self.migrate, copy.verify_sanitized)
+                with self.target.connect() as connection:
+                    self.assertEqual(copy.query(connection, "SELECT text FROM posts WHERE id=81"), ((control,),))
+                    self.assertEqual(copy.query(connection, "SELECT id FROM rust_copy_transfers"), ((transfer,),))
+                    self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM users WHERE admin=TRUE"), ((0,),))
+                    self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM links WHERE status<>'approved'"), ((0,),))
+                self.assertEqual(self.ready(), ((1,),))
+
+    def test_supplied_dump_executable_sql_and_unknown_columns_rejected_before_readiness_or_data_writes(self):
+        sql = self.supplied_dump()
+        for attack in [b"USE mysql;", b"CREATE DATABASE escaped;", b"DROP TABLE `posts`;",
+                       b"INSERT INTO mysql.user (`user`) VALUES ('escaped');", b"\\! touch forbidden\n",
+                       b"source /etc/passwd;", b"LOAD DATA LOCAL INFILE '/etc/passwd' INTO TABLE `posts`;",
+                       b"CREATE TRIGGER escaped BEFORE INSERT ON posts FOR EACH ROW SET @a=1;",
+                       b"CREATE EVENT escaped ON SCHEDULE EVERY 1 SECOND DO DELETE FROM posts;",
+                       b"CREATE DEFINER=CURRENT_USER PROCEDURE escaped() SELECT 1;",
+                       b"/*!50000 CREATE TABLE escaped (id int) */;",
+                       b"INSERT INTO `posts` (`id`) VALUES (SLEEP(1));",
+                       b"INSERT INTO `rust_copy_preview_state` (`id`,`ready`) VALUES (1,1);",
+                       b"INSERT INTO `posts` (`not_a_column`) VALUES (1);",
+                       b"INSERT INTO `posts` (`id`) VALUES (83) ON DUPLICATE KEY UPDATE id=84;"]:
+            with self.subTest(attack_class=attack.split(b" ")[0]), tempfile.TemporaryFile(dir=SPOOL) as encrypted:
+                manifest, tag = dump_file.seal(io.BytesIO(sql + b"\n" + attack), self.target, self.master, encrypted)
+                with self.assertRaises(copy.CopyError):
+                    copy.restore_spooled(encrypted, manifest, tag, self.master, self.target,
+                                         self.migrate, copy.verify_sanitized, supplied_dump=True)
+                self.unchanged()
+
+    def test_supplied_dump_private_file_policy_and_failed_verification_keep_closed(self):
+        with self.assertRaises(copy.CopyError):
+            dump_file.open_private(ROOT / "database/source/mysql-schema.sql")
+        with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="freek-fixture-") as directory:
+            path = Path(directory) / "fixture.sql.gz"
+            path.write_bytes(self.supplied_dump())  # Format detection uses bytes, not the extension.
+            path.chmod(0o644)
+            with self.assertRaises(copy.CopyError):
+                dump_file.import_file(path, self.target, SPOOL, self.migrate, copy.verify_sanitized)
+            self.unchanged()
+            path.chmod(0o600)
+            def reject(_):
+                raise copy.CopyError("Synthetic verification failure")
+            with self.assertRaisesRegex(copy.CopyError, "Synthetic verification failure"):
+                dump_file.import_file(path, self.target, SPOOL, self.migrate, reject)
+            self.assertEqual(self.ready(), ((0,),))
+
+@unittest.skipUnless(os.environ.get("BLOG_LOCAL_COPY_TESTS") == "1", "explicit disposable test opt-in required")
+class NativeFixtureReopenTests(unittest.TestCase):
+    def test_native_fixture_reopen_requires_exact_existing_fixtures_idle_copy_and_target(self):
+        port = int(os.environ.get("BLOG_NATIVE_FIXTURE_PORT", "3306"))
+        self.admin = pymysql.connect(host="127.0.0.1", port=port, user="root", autocommit=True)
+        self.addCleanup(self.admin.close)
+        name = "freek_migration_test_cloud"
+        self.assertFalse(copy.query(self.admin, "SELECT SCHEMA_NAME FROM information_schema.schemata WHERE SCHEMA_NAME=%s", (name,)),
+                         "Native fixture check requires an absent, disposable exact-name database")
+        copy.query(self.admin, "CREATE DATABASE " + copy.identifier(name))
+        self.addCleanup(lambda: copy.query(self.admin, "DROP DATABASE " + copy.identifier(name)))
+        user, password = "reopen_" + secrets.token_hex(8), secrets.token_urlsafe(32)
+        account_host = copy.query(self.admin, "SELECT SUBSTRING_INDEX(USER(),'@',-1)")[0][0]
+        copy.query(self.admin, "CREATE USER %s@%s IDENTIFIED BY %s", (user, account_host, password))
+        self.addCleanup(lambda: copy.query(self.admin, "DROP USER %s@%s", (user, account_host)))
+        schema = "`" + name.replace("_", "\\_") + "`"
+        copy.query(self.admin, f"GRANT ALL ON {schema}.* TO %s@%s", (user, account_host))
+        fixture = copy.Database(name, user, password, port=port)
+        environment = {**os.environ, "APP_ENV": "production", "APP_DEBUG": "false",
+                       "APP_KEY": "base64:" + "eHh4" * 10 + "eHg=", "APP_URL": cloud.APP_URL,
+                       "DATABASE_URL": f"mysql://{fixture.user}:{fixture.password}@127.0.0.1:{port}/{name}",
+                       "DB_CONNECTION": "mysql", "BLOG_READONLY_COPY": "false", "MAIL_MAILER": "log",
+                       "BLOG_CLOUD_FIXTURES": "1", "LARAVEL_CLOUD": "1"}
+
+        def command(*arguments, overrides=None):
+            return subprocess.run([str(ROOT / "target/debug/freek-dev"), *arguments],
+                                  env={**environment, **(overrides or {})}, cwd=ROOT,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+
+        for arguments in [("fixtures:cloud",), ("migrate", "--force")]:
+            result = command(*arguments)
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+        environment["BLOG_READONLY_COPY"] = "true"
+        with fixture.connect() as connection:
+            copy.query(connection, "UPDATE rust_copy_preview_state SET ready=FALSE")
+            baseline = copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id")
+
+            def rejected(overrides=None):
+                result = command("fixtures:reopen-preview", overrides=overrides)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(copy.query(connection, "SELECT ready FROM rust_copy_preview_state"), ((0,),))
+                self.assertEqual(copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id"), baseline)
+
+            rejected({"APP_URL": "https://freek.dev"})
+            rejected({"BLOG_READONLY_COPY": "false"})
+            rejected({"DATABASE_URL": environment["DATABASE_URL"].replace(name, "freek_migration_test_wrong_target")})
+            for change, undo in [
+                ("INSERT INTO rust_copy_transfers VALUES ('partial-fixture-transfer')", "DELETE FROM rust_copy_transfers"),
+                ("INSERT INTO users (id,name,email,password) VALUES (1,'Not a fixture','real@example.invalid','private')", "DELETE FROM users"),
+                ("UPDATE posts SET html='<p>Real or ambiguous content</p>' WHERE id=1", None),
+                ("DELETE FROM migrations WHERE migration='2026_12_01_000008_upgrade_native_search'", None),
+                ("CREATE TABLE unknown_private_state (id INT PRIMARY KEY)", "DROP TABLE unknown_private_state"),
+                ("CREATE TRIGGER fixture_probe BEFORE UPDATE ON posts FOR EACH ROW SET @fixture_probe=1", "DROP TRIGGER fixture_probe"),
+            ]:
+                with self.subTest(rejected_change=change.split()[0]):
+                    saved = copy.query(connection, "SELECT migration,batch FROM migrations WHERE migration='2026_12_01_000008_upgrade_native_search'")
+                    copy.query(connection, change)
+                    current = baseline
+                    if change.startswith("UPDATE posts"):
+                        baseline = copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id")
+                    rejected()
+                    baseline = current
+                    if undo:
+                        copy.query(connection, undo)
+                    elif change.startswith("UPDATE posts"):
+                        copy.query(connection, "UPDATE posts SET html=%s WHERE id=1", (baseline[0][4],))
+                    else:
+                        copy.query(connection, "INSERT INTO migrations (migration,batch) VALUES (%s,%s)", saved[0])
+            for host in [cloud.TARGET_HOST, cloud.TARGET_CLUSTER + ".eu-central-1.db.laravel.cloud"]:
+                lock = "freek-copy:" + hashlib.sha256(f"{host}:3306/{name}".encode()).hexdigest()[:40]
+                self.assertEqual(copy.query(connection, "SELECT GET_LOCK(%s,0)", (lock,)), ((1,),))
+                try:
+                    rejected()
+                finally:
+                    copy.query(connection, "SELECT RELEASE_LOCK(%s)", (lock,))
+            copy.query(connection, "INSERT INTO rust_cache (`key`,value,expiration) VALUES ('fixture-stale-cache','stale',NOW())")
+            copy.query(connection, "CREATE TABLE suspicious_login_attempts_v1 (id INT PRIMARY KEY)")
+            copy.query(connection, "INSERT INTO suspicious_login_attempts_v1 VALUES (1)")
+            rejected()
+            copy.query(connection, "DELETE FROM suspicious_login_attempts_v1")
+            result = command("fixtures:reopen-preview")
+            self.assertEqual(result.returncode, 0, result.stdout.decode() + result.stderr.decode())
+            self.assertEqual(copy.query(connection, "SELECT ready FROM rust_copy_preview_state"), ((1,),))
+            self.assertEqual(copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id"), baseline)
+            self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM posts WHERE preview_secret REGEXP '^[A-F0-9]{64}$'"), ((3,),))
+            self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM rust_cache"), ((0,),))
+            self.assertNotEqual(command("fixtures:reopen-preview").returncode, 0, "Already-open state is not a force-reopen path")
 
 
 if __name__ == "__main__":

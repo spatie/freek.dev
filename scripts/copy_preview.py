@@ -408,18 +408,30 @@ def restore(stream, manifest, tag, master, target, spool_dir, migrate, verify,
 
 
 def restore_spooled(ciphertext, manifest, tag, master, target, migrate, verify,
-                    cap=CIPHER_CAP, sql_cap=SQL_CAP):
+                    cap=CIPHER_CAP, sql_cap=SQL_CAP, supplied_dump=False):
     ciphertext.seek(0)
     receive(ciphertext, manifest, tag, master, target, None, cap)
-    for _ in plaintext(ciphertext, master, sql_cap):
-        pass
+    if supplied_dump:
+        import dump_file
+        inventory = dump_file.audit(plaintext(ciphertext, master, sql_cap))
+    else:
+        for _ in plaintext(ciphertext, master, sql_cap):
+            pass
     unexpired(manifest)
     with target.connect() as connection:
         if query(connection, "SELECT DATABASE(),@@port")[0] != (target.database, target.port):
             raise CopyError("Connected target identity mismatch")
         verify_grants(connection, target.database, select_only=False)
-        if not tables(connection) <= SOURCE_TABLES | NATIVE_TABLES | PROTECTED:
+        target_tables = tables(connection)
+        if not target_tables <= SOURCE_TABLES | NATIVE_TABLES | PROTECTED:
             raise CopyError("Target schema inventory requires review")
+        if supplied_dump:
+            if not set(inventory) <= target_tables:
+                raise CopyError("Supplied dump contains tables absent from the audited target")
+            for table, columns in inventory.items():
+                known = {row[0] for row in query(connection, "SHOW COLUMNS FROM " + identifier(table))}
+                if not columns <= known:
+                    raise CopyError("Supplied dump columns differ from the audited target")
         lock = "freek-copy:" + hashlib.sha256(target.identity().encode()).hexdigest()[:40]
         if query(connection, "SELECT GET_LOCK(%s,0)", (lock,))[0][0] != 1:
             raise CopyError("Another restore owns this target")
@@ -431,23 +443,42 @@ def restore_spooled(ciphertext, manifest, tag, master, target, migrate, verify,
             query(connection, "INSERT INTO rust_copy_transfers (id) VALUES (%s)", (manifest["id"],))
             query(connection, "UPDATE rust_copy_preview_state SET ready=FALSE WHERE id=1")
             connection.commit()
-            with processes() as children:
-                command = ["mysql", "--protocol=TCP", "--host", target.host, "--port", str(target.port),
-                           "--user", target.user, "--binary-mode", "--local-infile=0", "--skip-reconnect",
-                           "--connect-timeout=5", target.database]
-                if target.host != "127.0.0.1":
-                    command.insert(1, "--ssl-mode=VERIFY_IDENTITY")
-                    command.insert(1, "--ssl-ca=/etc/ssl/certs/ca-certificates.crt")
-                importer = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                            stderr=subprocess.DEVNULL,
-                                            env={**os.environ, "MYSQL_PWD": target.password})
-                children.append(importer)
-                for chunk in plaintext(ciphertext, master, sql_cap):
-                    importer.stdin.write(chunk)
-                importer.stdin.close()
-                if importer.wait(timeout=30):
-                    raise CopyError("Target import failed")
+            if supplied_dump:
+                query(connection, "SET SESSION FOREIGN_KEY_CHECKS=0")
+                query(connection, "SET SESSION time_zone='+00:00'")
+                query(connection, "SET SESSION sql_mode='NO_AUTO_VALUE_ON_ZERO,STRICT_ALL_TABLES'")
+                connection.begin()
+                for table in sorted(target_tables & SOURCE_TABLES):
+                    query(connection, "DELETE FROM " + identifier(table))
+                for statement in dump_file.statements(plaintext(ciphertext, master, sql_cap)):
+                    parsed = dump_file.parse(statement)
+                    if parsed:
+                        table, columns, rows = parsed
+                        # Only identifiers checked against target metadata enter this SQL.
+                        names = ",".join("`" + column + "`" for column in columns)
+                        sql = "INSERT INTO " + identifier(table) + " (" + names + ") VALUES (" + ",".join(["%s"] * len(columns)) + ")"
+                        with connection.cursor() as cursor:
+                            cursor.executemany(sql, rows)
+            else:
+                with processes() as children:
+                    command = ["mysql", "--protocol=TCP", "--host", target.host, "--port", str(target.port),
+                               "--user", target.user, "--binary-mode", "--local-infile=0", "--skip-reconnect",
+                               "--connect-timeout=5", target.database]
+                    if target.host != "127.0.0.1":
+                        command.insert(1, "--ssl-mode=VERIFY_IDENTITY")
+                        command.insert(1, "--ssl-ca=/etc/ssl/certs/ca-certificates.crt")
+                    importer = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                                stderr=subprocess.DEVNULL,
+                                                env={**os.environ, "MYSQL_PWD": target.password})
+                    children.append(importer)
+                    for chunk in plaintext(ciphertext, master, sql_cap):
+                        importer.stdin.write(chunk)
+                    importer.stdin.close()
+                    if importer.wait(timeout=30):
+                        raise CopyError("Target import failed")
             sanitized(connection)
+            if supplied_dump:
+                connection.commit()
             migrate()
             verify_sanitized(connection)
             verify(connection)

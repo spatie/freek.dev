@@ -30,6 +30,7 @@ import cloud_copy_accounts as accounts
 import cloud_copy_runtime as runtime
 import copy_credentials as envelope
 import copy_preview
+import dump_file
 
 SPOOL = ROOT / ".amp/in/orb-backup"
 
@@ -38,13 +39,64 @@ def setUpModule():
     SPOOL.mkdir(parents=True, exist_ok=True)
 
 
+class SuppliedDumpTests(unittest.TestCase):
+    def test_streamed_dump_literal_contract_preserves_values_and_rejects_executable_framing(self):
+        sql = (b"/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;\n"
+               b"SET TIME_ZONE='+00:00'; SET NAMES utf8mb4;\n"
+               b"INSERT INTO `posts` (`id`,`text`,`html`) VALUES (81,'quote\\' \\n \\0 ; \\\\ ''pair''',NULL),(82,'hex',0x00ff);\n")
+        expected = [(81, "quote' \n \0 ; \\ 'pair'", None), (82, "hex", b"\0\xff")]
+        for size in [1, 2, 7, 65536]:
+            with self.subTest(chunk_size=size):
+                parsed = [dump_file.parse(statement) for statement in dump_file.statements(
+                    sql[index:index + size] for index in range(0, len(sql), size))]
+                self.assertEqual([value[2] for value in parsed if value], [expected])
+        for statement in [b"LOCK TABLES `posts` WRITE", b"UNLOCK TABLES", b"DELIMITER $$", b"SET GLOBAL SQL_MODE=''",
+                          b"SET SQL_MODE='NO_BACKSLASH_ESCAPES'", b"SET TIME_ZONE='+02:00'",
+                          b"SET CHARACTER_SET_CLIENT='latin1'", b"/*!50000 SELECT 1 */",
+                          b"INSERT INTO `freek_dev`.`posts` (`id`) VALUES (81)",
+                          b"INSERT INTO `posts` VALUES (81)", b"INSERT INTO `posts` (`id`) SELECT 81"]:
+            with self.subTest(statement_kind=statement.split(b" ")[0]), self.assertRaises(copy_preview.CopyError):
+                dump_file.parse(statement)
+        with self.assertRaises(copy_preview.CopyError):
+            list(dump_file.statements([b"INSERT INTO `posts` (`text`) VALUES ('unterminated);\n"]))
+        with self.assertRaises(copy_preview.CopyError):
+            list(dump_file.statements([b"x" * 65], cap=64))
+
+    def test_plain_gzip_expansion_and_complete_file_boundaries_are_enforced(self):
+        raw = b"asymmetric-control-5729" * 11
+        for value in [raw, gzip.compress(raw)]:
+            self.assertEqual(b"".join(dump_file.expanded(io.BytesIO(value), cap=len(raw))), raw)
+            with self.assertRaises(copy_preview.CopyError):
+                b"".join(dump_file.expanded(io.BytesIO(value), cap=len(raw) - 1))
+        for value in [gzip.compress(raw)[:-1], gzip.compress(raw) + b"trailing", gzip.compress(raw) * 2]:
+            with self.assertRaises(copy_preview.CopyError):
+                b"".join(dump_file.expanded(io.BytesIO(value)))
+
+
 class EnvelopeReceiverTests(unittest.TestCase):
     def setUp(self):
         self.key = "base64:" + base64.b64encode(secrets.token_bytes(32)).decode()
         self.environment = {**os.environ, "APP_KEY": self.key, "APP_URL": runtime.APP_URL,
                             "BLOG_READONLY_COPY": "1", "PYTHONDONTWRITEBYTECODE": "1",
-                            "DATABASE_URL": "mysql://synthetic_user:synthetic_unique_password@db.example.invalid/freek_migration_test_cloud"}
+                            "DATABASE_URL": "mysql://synthetic_user:synthetic_unique_password@"
+                                            + runtime.TARGET_CLUSTER + ".eu-central-1.db.laravel.cloud/" + runtime.DATABASE}
         self.payload = {"environment": runtime.ENVIRONMENT, "app_url": runtime.APP_URL, "mode": "facts"}
+
+    def test_target_uses_only_same_cluster_canonical_proxy_and_preserves_decoded_credentials(self):
+        with patch.dict(os.environ, self.environment):
+            for host in [runtime.TARGET_HOST, runtime.TARGET_CLUSTER + ".eu-central-1.db.laravel.cloud"]:
+                with patch.dict(os.environ, {"DATABASE_URL": "mysql://reader%2Bname:p%40ss%252B@" + host + "/" + runtime.DATABASE}):
+                    target = runtime.runtime_target()
+                    self.assertEqual((target.host, target.port, target.database, target.user, target.password),
+                                     (runtime.TARGET_HOST, 3306, runtime.DATABASE, "reader+name", "p@ss%2B"))
+                    target.validate()
+                    with self.assertRaises(copy_preview.CopyError):
+                        dataclasses.replace(target, host=runtime.SOURCE_HOST).validate()
+            for endpoint in [runtime.SOURCE_HOST, "other.invalid", runtime.TARGET_HOST + ".evil.invalid",
+                             runtime.TARGET_HOST + ":3307"]:
+                with patch.dict(os.environ, {"DATABASE_URL": "mysql://reader:password@" + endpoint + "/" + runtime.DATABASE}):
+                    with self.assertRaises(copy_preview.CopyError):
+                        runtime.runtime_target()
 
     def test_envelope_rejects_changed_ciphertext_wrong_key_expiry_future_and_size(self):
         sealed = envelope.seal({"asymmetric_control": 5729}, self.key)
@@ -61,6 +113,25 @@ class EnvelopeReceiverTests(unittest.TestCase):
                 candidate = envelope.seal(self.payload, self.key)
             with self.assertRaises(ValueError):
                 envelope.unseal(candidate, self.key)
+
+    def test_sealed_target_api_credentials_are_probe_only_and_never_logged(self):
+        payload = {**self.payload, "mode": "probe", "target_credentials": {
+            "user": "different-api-fixture-user", "password": "different-api-fixture-password"}}
+        output = io.StringIO()
+        with patch.dict(os.environ, self.environment), contextlib.redirect_stdout(output), patch.object(runtime, "probe_runtime") as probe:
+            runtime.run(envelope.seal(payload, self.key))
+            source, target = probe.call_args.args
+            self.assertIsNone(source)
+            self.assertEqual((target.host, target.user, target.password),
+                             (runtime.TARGET_HOST, payload["target_credentials"]["user"], payload["target_credentials"]["password"]))
+            self.assertEqual(json.loads(output.getvalue()), {"target_credential_comparison": {
+                "username_matches_injected": False, "password_matches_injected": False}})
+            for secret in payload["target_credentials"].values():
+                self.assertNotIn(secret, output.getvalue())
+            probe.reset_mock()
+            with self.assertRaises(copy_preview.CopyError):
+                runtime.run(envelope.seal({**payload, "mode": "copy"}, self.key))
+            probe.assert_not_called()
 
     def synthetic(self):
         sql = b"SELECT 'synthetic-private-control-5729';\n" * 3127

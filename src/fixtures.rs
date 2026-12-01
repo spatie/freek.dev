@@ -232,27 +232,29 @@ pub async fn cloud_command(console: &mut Console) -> laravel::Result<()> {
     Ok(())
 }
 
+pub(crate) const CLOUD_POSTS: [(i64, &str, bool, &str); 3] = [
+    (
+        1,
+        "A better way to work with your Laravel application",
+        true,
+        "<p>This is disposable editorial content for the private migration preview. It exercises the existing blog layout without copying or reading production records.</p>\n<h2>Keep the useful parts</h2>\n<p>The blog brings together things learned while building applications, maintaining open source packages, and helping other developers.</p>\n<pre><code>php artisan test</code></pre>",
+    ),
+    (
+        2,
+        "Small improvements that make a difference",
+        false,
+        "<p>A useful article from the community about making day-to-day development a little easier.</p>",
+    ),
+    (
+        3,
+        "What I learned from maintaining open source",
+        true,
+        "<p>Good tools grow from real problems. A short collection of lessons about keeping packages useful and approachable.</p>",
+    ),
+];
+
 async fn seed_posts() -> laravel::Result<()> {
-    for (id, title, original, html) in [
-        (
-            1,
-            "A better way to work with your Laravel application",
-            true,
-            "<p>This is disposable editorial content for the private migration preview. It exercises the existing blog layout without copying or reading production records.</p>\n<h2>Keep the useful parts</h2>\n<p>The blog brings together things learned while building applications, maintaining open source packages, and helping other developers.</p>\n<pre><code>php artisan test</code></pre>",
-        ),
-        (
-            2,
-            "Small improvements that make a difference",
-            false,
-            "<p>A useful article from the community about making day-to-day development a little easier.</p>",
-        ),
-        (
-            3,
-            "What I learned from maintaining open source",
-            true,
-            "<p>Good tools grow from real problems. A short collection of lessons about keeping packages useful and approachable.</p>",
-        ),
-    ] {
+    for (id, title, original, html) in CLOUD_POSTS {
         create!(Post {
             id,
             title,

@@ -24,6 +24,9 @@ import copy_preview
 ENVIRONMENT = "env-a359fffd-46fd-4433-b29e-e0bd4f7ee17c"
 APP_URL = "https://freek-dev-rust-private-blog-checkpoint-rw3phi.laravel.cloud"
 DATABASE = "freek_migration_test_cloud"
+TARGET_CLUSTER = "db-a35a0020-6b68-4cf9-8516-c3ce3350cc03"
+TARGET_SCHEMA = "db-schema-a35a005c-a74a-4429-bf84-8c801c1f313e"
+TARGET_HOST = TARGET_CLUSTER + ".eu-central-1.public.db.laravel.cloud"
 SOURCE_HOST = "db-a2e4b5ec-f387-449e-a689-09bd199063af.eu-central-1.public.db.laravel.cloud"
 PRODUCTION_COPY_ENABLED = False
 
@@ -33,17 +36,23 @@ def runtime_target():
             or os.environ.get("BLOG_READONLY_COPY") not in {"1", "true"}):
         raise copy_preview.CopyError("Not the isolated read-only application")
     url = urlparse(os.environ["DATABASE_URL"])
-    if (url.scheme != "mysql" or url.path != "/" + DATABASE or not url.hostname
+    if (url.scheme != "mysql" or url.path != "/" + DATABASE
+            or url.hostname not in {TARGET_HOST, TARGET_CLUSTER + ".eu-central-1.db.laravel.cloud"}
+            or url.port not in {None, 3306}
             or not url.username or not url.password or url.fragment):
         raise copy_preview.CopyError("Not the isolated runtime database")
-    return CloudTarget(DATABASE, unquote(url.username), unquote(url.password), url.hostname, url.port or 3306)
+    # The same-cluster canonical proxy has verified TLS; the private alias does not.
+    return CloudTarget(DATABASE, unquote(url.username), unquote(url.password), TARGET_HOST, 3306)
 
 
 @dataclasses.dataclass(frozen=True, repr=False)
 class CloudTarget(copy_preview.Database):
     def validate(self):
         copy_preview.identifier(self.database)
-        if dataclasses.astuple(self) != dataclasses.astuple(runtime_target()):
+        expected = runtime_target()
+        if ((self.database, self.host, self.port) != (expected.database, expected.host, expected.port)
+                or not isinstance(self.user, str) or not self.user
+                or not isinstance(self.password, str) or not self.password):
             raise copy_preview.CopyError("Runtime target identity mismatch")
 
 
@@ -202,11 +211,12 @@ def probe_runtime(source, target):
                 cause += "; verify_code=" + str(original.verify_code)
             raise copy_preview.CopyError(label + " metadata connection rejected; SQL code=" + str(code) + cause) from None
         with connection as connection:
-            copy_preview.verify_grants(connection, database.database, select_only)
-            names = copy_preview.tables(connection)
             cipher = copy_preview.query(connection, "SHOW SESSION STATUS LIKE 'Ssl_cipher'")
             if not cipher or not cipher[0][1]:
                 raise copy_preview.CopyError("Database TLS session is absent")
+            print(json.dumps({"database_metadata_connection": label, "authenticated": True, "tls": True}), flush=True)
+            copy_preview.verify_grants(connection, database.database, select_only)
+            names = copy_preview.tables(connection)
             result[label] = {"tls": True, "exact_schema_grants": True, "tables": sorted(names),
                              "unknown_tables": sorted(names - copy_preview.SOURCE_TABLES
                                                       - (set() if select_only else copy_preview.NATIVE_TABLES
@@ -233,6 +243,15 @@ def run(envelope):
         source = CloudSource(**payload["source"]) if "source" in payload else None
         if source is not None:
             source.validate()
+        if "target_credentials" in payload:
+            credentials = payload["target_credentials"]
+            if not isinstance(credentials, dict) or set(credentials) != {"user", "password"}:
+                raise copy_preview.CopyError("Target probe credential fields rejected")
+            print(json.dumps({"target_credential_comparison": {
+                "username_matches_injected": credentials["user"] == target.user,
+                "password_matches_injected": credentials["password"] == target.password}}), flush=True)
+            target = dataclasses.replace(target, **credentials)
+            target.validate()
         return probe_runtime(source, target)
     if payload["mode"] == "copy":
         if not PRODUCTION_COPY_ENABLED:

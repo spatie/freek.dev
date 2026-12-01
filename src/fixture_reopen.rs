@@ -1,0 +1,311 @@
+use std::collections::BTreeSet;
+
+use laravel::db::sqlx::AssertSqlSafe;
+use laravel::{console::Console, db};
+use sha2::{Digest, Sha256};
+
+const APP_URL: &str = "https://freek-dev-rust-private-blog-checkpoint-rw3phi.laravel.cloud";
+const DATABASE: &str = "freek_migration_test_cloud";
+const CLUSTER: &str = "db-a35a0020-6b68-4cf9-8516-c3ce3350cc03";
+const TABLES: &str = "ads cache cache_locks failed_jobs job_batches links login_attempts media migrations monitored_feeds monitored_scheduled_task_log_items monitored_scheduled_tasks newsletter_campaigns newsletter_testimonials password_reset_tokens password_resets personal_access_tokens posts redirects response_cache seen_feed_items sessions site_search_configs site_search_documents taggables tags talks users videos webhook_calls rust_cache rust_cache_locks rust_jobs rust_failed_jobs rust_job_batches rust_job_batch_jobs rust_sessions rust_monitored_scheduled_tasks rust_monitored_scheduled_task_log_items suspicious_login_attempts site_search_pages site_search_terms site_search_metadata site_search_fulltext rust_copy_preview_state rust_copy_transfers";
+const MIGRATIONS: [&str; 9] = [
+    "2026_11_30_000000_create_rust_sessions",
+    "2026_11_30_000001_create_rust_queues",
+    "2026_11_30_000002_create_native_package_storage",
+    "2026_11_30_000003_create_rust_cache",
+    "2026_11_30_000004_create_rust_schedule_monitor",
+    "2026_11_30_000005_upgrade_rust_schedule_monitor",
+    "2026_12_01_000006_upgrade_native_login_history",
+    "2026_12_01_000007_create_copy_preview_state",
+    "2026_12_01_000008_upgrade_native_search",
+];
+
+fn require(condition: bool, message: &'static str) -> laravel::Result<()> {
+    if !condition {
+        return Err(laravel::Error::msg(message));
+    }
+    Ok(())
+}
+
+#[laravel::console::command("fixtures:reopen-preview")]
+pub async fn reopen(console: &mut Console) -> laravel::Result<()> {
+    verify_and_reopen(console).await.map_err(|_| {
+        laravel::Error::msg("Fixture preview remains closed: target, inventory, migrations or copy-state verification failed")
+    })?;
+    console.info("Verified existing synthetic fixtures, empty copy ledger, idle restore locks and native migrations; sanitized fixture secrets/caches and atomically reopened the isolated preview. No fixtures reset or reseeded.");
+    Ok(())
+}
+
+async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
+    let config = laravel::config();
+    require(
+        crate::copy_preview::enabled() && config.app.url == APP_URL,
+        "Not the exact isolated read-only preview",
+    )?;
+    crate::copy_preview::validate(&config)?;
+    let configured = config.database.connections.get(&config.database.default);
+    require(
+        configured.is_some_and(|connection| {
+            matches!(&connection.source, laravel::config::database::Source::Url(value)
+                if url::Url::parse(value).ok().is_some_and(|url|
+                    url.scheme() == "mysql" && url.path() == format!("/{DATABASE}")))
+                && connection.read.is_none()
+                && connection.write.is_none()
+        }),
+        "Not the exact isolated database configuration",
+    )?;
+    // This is the application's normal configured connection: no replacement client or TLS options.
+    let connection = db::default_connection()?;
+    require(connection.driver_name() == "MySQL", "MySQL required")?;
+    let mut tx = connection.begin().await?;
+    let database: Option<String> = tx.query("SELECT DATABASE()").scalar().await?;
+    require(database.as_deref() == Some(DATABASE), "Database mismatch")?;
+    let ready = tx
+        .query("SELECT ready FROM rust_copy_preview_state WHERE id=1 FOR UPDATE")
+        .scalar::<bool>()
+        .await?;
+    require(ready == Some(false), "Readiness must already be closed")?;
+    console.info("Exact read-only target verified; exclusive closed-readiness lock acquired.");
+
+    // Importers must acquire this same row before inserting their durable transfer ID or writing
+    // content. Refuse both historical/partial attempts and an owner waiting on our row lock.
+    verify_no_copy(&mut tx).await?;
+    for sql in [
+        "SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE()",
+        "SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema=DATABASE()",
+        "SELECT COUNT(*) FROM information_schema.events WHERE event_schema=DATABASE()",
+        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND (table_type<>'BASE TABLE' OR engine<>'InnoDB')",
+    ] {
+        require(
+            tx.query(sql).scalar::<i64>().await? == Some(0),
+            "Unexpected executable or nontransactional schema state",
+        )?;
+    }
+    let rows = tx
+        .query("SELECT table_name AS fixture_table FROM information_schema.tables WHERE table_schema=DATABASE()")
+        .select()
+        .await?;
+    let mut tables = BTreeSet::new();
+    for row in rows {
+        tables.insert(row.try_get::<String>("fixture_table")?);
+    }
+    let mut expected: BTreeSet<_> = TABLES.split_whitespace().map(String::from).collect();
+    // Only older fixture builds have the history table retained by the native upgrade.
+    // It must be empty, like every other authentication/history table checked below.
+    if tables.contains("suspicious_login_attempts_v1") {
+        expected.insert("suspicious_login_attempts_v1".into());
+    }
+    require(tables == expected, "Unexpected fixture table inventory")?;
+    for table in &tables {
+        if matches!(
+            table.as_str(),
+            "posts"
+                | "tags"
+                | "taggables"
+                | "migrations"
+                | "rust_copy_preview_state"
+                | "cache"
+                | "response_cache"
+                | "rust_cache"
+        ) {
+            continue;
+        }
+        // The table name comes only from the exact, compile-time inventory above.
+        let count: Option<i64> = tx
+            .query(AssertSqlSafe(format!("SELECT COUNT(*) FROM `{table}`")))
+            .scalar()
+            .await?;
+        require(count == Some(0), "Nonfixture or executable state exists")?;
+    }
+    require(
+        tx.query("SELECT COUNT(*) FROM rust_copy_preview_state")
+            .scalar::<i64>()
+            .await?
+            == Some(1),
+        "Ambiguous readiness state",
+    )?;
+    verify_migrations(&mut tx).await?;
+    console.info(
+        "Empty copy state, transactional schema inventory and native migration ledger verified.",
+    );
+    verify_posts(&mut tx).await?;
+    verify_tags(&mut tx).await?;
+    console.info(
+        "Exact synthetic post bodies and tag relations verified; no accounts or other content.",
+    );
+    for (table, column) in [
+        ("suspicious_login_attempts", "observed_at"),
+        ("rust_monitored_scheduled_tasks", "last_pinged_at"),
+        ("rust_monitored_scheduled_tasks", "registered_on_oh_dear_at"),
+        ("rust_monitored_scheduled_task_log_items", "output"),
+        ("site_search_metadata", "document"),
+    ] {
+        require(
+            tx.schema().has_column(table, column).await?,
+            "Native schema upgrade missing",
+        )?;
+    }
+    // Only already-proven synthetic fixtures reach these sanitation writes; no content is reset.
+    tx.query("UPDATE posts SET preview_secret=UPPER(SHA2(RANDOM_BYTES(32),256))")
+        .update()
+        .await?;
+    for table in ["cache", "response_cache", "rust_cache"] {
+        tx.query(AssertSqlSafe(format!("DELETE FROM `{table}`")))
+            .delete()
+            .await?;
+        require(
+            tx.query(AssertSqlSafe(format!("SELECT COUNT(*) FROM `{table}`")))
+                .scalar::<i64>()
+                .await?
+                == Some(0),
+            "Cache sanitation failed",
+        )?;
+    }
+    require(
+        tx.query("SELECT COUNT(*) FROM posts WHERE preview_secret NOT REGEXP '^[A-F0-9]{64}$'")
+            .scalar::<i64>()
+            .await?
+            == Some(0),
+        "Fixture secret sanitation failed",
+    )?;
+    verify_no_copy(&mut tx).await?;
+    tx.query("UPDATE rust_copy_preview_state SET ready=TRUE WHERE id=1 AND ready=FALSE")
+        .update()
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn verify_no_copy(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
+    require(
+        tx.query("SELECT COUNT(*) FROM rust_copy_transfers")
+            .scalar::<i64>()
+            .await?
+            == Some(0),
+        "Copy ledger is not empty",
+    )?;
+    for host in [
+        format!("{CLUSTER}.eu-central-1.public.db.laravel.cloud"),
+        format!("{CLUSTER}.eu-central-1.db.laravel.cloud"),
+    ] {
+        let identity = format!("{host}:3306/{DATABASE}");
+        let lock = format!(
+            "freek-copy:{}",
+            &hex::encode(Sha256::digest(identity.as_bytes()))[..40]
+        );
+        require(
+            tx.query("SELECT IS_FREE_LOCK(?)")
+                .bind(lock)
+                .scalar::<i64>()
+                .await?
+                == Some(1),
+            "Restore is active or pending",
+        )?;
+    }
+    Ok(())
+}
+
+async fn verify_migrations(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
+    let mut expected: BTreeSet<String> = include_str!("../database/source/mysql-schema.sql")
+        .lines()
+        .filter(|line| line.starts_with("INSERT INTO `migrations`"))
+        .filter_map(|line| line.split('\'').nth(1).map(String::from))
+        .collect();
+    expected.extend(MIGRATIONS.map(String::from));
+    let rows = tx
+        .query("SELECT migration FROM migrations FOR UPDATE")
+        .select()
+        .await?;
+    require(rows.len() == expected.len(), "Migration inventory differs")?;
+    for row in rows {
+        require(
+            expected.remove(&row.try_get::<String>("migration")?),
+            "Unknown migration",
+        )?;
+    }
+    require(expected.is_empty(), "Pending native migration")
+}
+
+async fn verify_posts(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
+    let rows = tx
+        .query("SELECT * FROM posts ORDER BY id FOR UPDATE")
+        .select()
+        .await?;
+    require(rows.len() == 3, "Fixture post inventory differs")?;
+    for (row, (id, title, original, html)) in rows.iter().zip(crate::fixtures::CLOUD_POSTS) {
+        require(
+            row.try_get::<i64>("id")? == id
+                && row.try_get::<String>("title")? == title
+                && row.try_get::<String>("slug")? == format!("fixture-{id}")
+                && row.try_get::<String>("text")? == html
+                && row.try_get::<String>("html")? == html
+                && row.try_get::<bool>("published")?
+                && !row.try_get::<bool>("archived")?
+                && row.try_get::<bool>("original_content")? == original
+                && !row.try_get::<bool>("tweet_sent")?
+                && !row.try_get::<bool>("toot_sent")?
+                && row.try_get::<String>("author")? == "Freek Van der Herten"
+                && row
+                    .try_get::<laravel::time::civil::DateTime>("publish_date")?
+                    .to_string()
+                    == "2026-11-30T12:00:00",
+            "Synthetic post provenance differs",
+        )?;
+        for column in [
+            "embedding",
+            "external_url",
+            "tweet_url",
+            "submitted_by_user_id",
+            "series_slug",
+            "author_twitter_handle",
+            "related_post_ids",
+            "shared_tweet_url",
+            "shared_tweet_text",
+            "shared_tweet_author",
+        ] {
+            require(
+                row.try_get::<Option<String>>(column)?.is_none(),
+                "Unexpected post content or relation",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+async fn verify_tags(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
+    let rows = tx
+        .query("SELECT * FROM tags ORDER BY id FOR UPDATE")
+        .select()
+        .await?;
+    require(rows.len() == 3, "Fixture tag inventory differs")?;
+    for (row, (id, name)) in rows
+        .iter()
+        .zip([(1_i64, "laravel"), (2, "php"), (3, "architecture")])
+    {
+        require(
+            row.try_get::<i64>("id")? == id && row.try_get::<Option<String>>("type")?.is_none(),
+            "Fixture tag identity differs",
+        )?;
+        for column in ["name", "slug"] {
+            let value: serde_json::Value = serde_json::from_str(&row.try_get::<String>(column)?)?;
+            require(
+                value == serde_json::json!({"en":name}),
+                "Fixture tag content differs",
+            )?;
+        }
+    }
+    let rows = tx
+        .query("SELECT * FROM taggables ORDER BY taggable_id,tag_id FOR UPDATE")
+        .select()
+        .await?;
+    require(rows.len() == 4, "Fixture tag relation inventory differs")?;
+    for (row, (post, tag)) in rows.iter().zip([(1_i64, 1_i64), (1, 2), (2, 2), (3, 3)]) {
+        require(
+            row.try_get::<i64>("taggable_id")? == post
+                && row.try_get::<i64>("tag_id")? == tag
+                && row.try_get::<String>("taggable_type")? == "App\\Models\\Post",
+            "Fixture tag relation differs",
+        )?;
+    }
+    Ok(())
+}
