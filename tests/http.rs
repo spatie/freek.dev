@@ -45,6 +45,9 @@ async fn configured_app(
                 table.boolean("archived");
                 table.boolean("original_content");
                 table.string("external_url").nullable();
+                table.big_integer("submitted_by_user_id").nullable();
+                table.boolean("send_automated_tweet").default(true);
+                table.string("author_twitter_handle").nullable();
                 table.string("shared_tweet_url").nullable();
                 table.text("shared_tweet_text").nullable();
                 table.string("shared_tweet_author").nullable();
@@ -312,6 +315,44 @@ async fn registration_checks_spam_validation_and_opt_in_then_worker_uses_mailcoa
 }
 
 #[tokio::test]
+async fn registration_honeypot_rejects_filled_fields_and_tampered_timing_without_mail() {
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    let page = app.get("/register").await;
+    let fields = registration_fields(&page, "bot@example.test");
+    app.travel(std::time::Duration::from_secs(2));
+    let mut spam = fields.clone();
+    spam.iter_mut()
+        .find(|(name, _)| name.starts_with("my_name_"))
+        .unwrap()
+        .1 = "filled by bot".into();
+    app.post("/register")
+        .form(spam)
+        .await
+        .assert_status(422)
+        .assert_guest();
+    let mut tampered = fields;
+    tampered
+        .iter_mut()
+        .find(|(name, _)| name == "valid_from")
+        .unwrap()
+        .1
+        .push('x');
+    app.post("/register")
+        .form(tampered)
+        .await
+        .assert_status(422)
+        .assert_guest();
+    assert!(mail.queued::<laravel::auth::VerificationEmail>().is_empty());
+    app.scope(async || {
+        assert_eq!(freek_dev::models::User::query().count().await?, 1);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn production_registration_rejects_compromised_password_before_creating_account() {
     use laravel::http::client;
     let app = configured_app(|config| {
@@ -412,6 +453,8 @@ async fn read_only_copy_blocks_accounts_mutations_draft_secrets_and_external_sub
         "/password/reset",
         "/email/verify",
         "/links/1/approve?signature=old",
+        "/links/1/approve-and-create-post?signature=old",
+        "/links/1/reject?signature=old",
         "/community/link/create",
         "/admin",
         "/mcp/posts",
@@ -1632,7 +1675,21 @@ async fn community_submission_requires_verification_and_signed_moderation_is_ide
         .await
         .assert_ok()
         .assert_see("Link already approved");
-    assert_eq!(mail.queued::<laravel::mail::Message>().len(), 2);
+    let messages = mail.queued::<laravel::mail::Message>();
+    assert_eq!(messages.len(), 2);
+    assert!(messages[1].has_to("reader@example.test"));
+    let approved = messages[1].html().unwrap();
+    for text in [
+        "A community guide",
+        "Oh Dear",
+        "Flare",
+        "There There",
+        "Mailcoach",
+    ] {
+        assert!(approved.contains(text));
+    }
+    assert!(!approved.contains("coupon"));
+    assert!(approved.contains("http://localhost/community"));
     app.get("/community")
         .await
         .assert_ok()
@@ -1645,6 +1702,321 @@ async fn community_submission_requires_verification_and_signed_moderation_is_ide
     app.get("/community")
         .await
         .assert_dont_see("A community guide");
+}
+
+#[tokio::test]
+async fn community_submission_validates_fields_and_accepts_optional_description() {
+    use freek_dev::models::{Link, User};
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    let mut user = app
+        .scope(async || User::query().find(1).await)
+        .await
+        .unwrap()
+        .unwrap();
+    user.email_verified_at = Some(laravel::time::Timestamp::now());
+    for submission in [
+        serde_json::json!({"title":"", "url":"https://example.test/article"}),
+        serde_json::json!({"title":"a".repeat(256), "url":"https://example.test/article"}),
+        serde_json::json!({"title":"An article", "url":""}),
+        serde_json::json!({"title":"An article", "url":"not-a-url"}),
+        serde_json::json!({"title":"An article", "url":"javascript:alert(1)"}),
+        serde_json::json!({"title":"An article", "url":"ftp://example.test/article"}),
+    ] {
+        app.post("/community/link/create")
+            .acting_as(&user)
+            .header("accept", "application/json")
+            .form(submission)
+            .await
+            .assert_status(422);
+    }
+    assert!(mail.queued::<laravel::mail::Message>().is_empty());
+    app.scope(async || {
+        assert_eq!(Link::query().count().await?, 0);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.post("/community/link/create")
+        .acting_as(&user)
+        .form(serde_json::json!({"title":"a".repeat(255), "url":"https://example.test/article"}))
+        .await
+        .assert_status(302)
+        .assert_header("location", "/community/thanks");
+    app.scope(async || {
+        let link = Link::query().first().await?.unwrap();
+        assert_eq!(link.user_id, user.id);
+        assert_eq!(link.title, "a".repeat(255));
+        assert_eq!(link.url, "https://example.test/article");
+        assert_eq!(link.text.as_deref(), Some(""));
+        assert_eq!(link.status, "pending");
+        assert!(link.publish_date.is_none());
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(mail.queued::<laravel::mail::Message>().len(), 1);
+    app.get("/community/thanks")
+        .await
+        .assert_ok()
+        .assert_see("Link submitted!")
+        .assert_see_html("href=\"https://laravel-news.com/links\"")
+        .assert_see_html("href=\"https://news.ycombinator.com\"")
+        .assert_see_html("href=\"https://reddit.com\"")
+        .assert_dont_see("aggregate.stitcher.io");
+}
+
+fn moderation_url(html: &str, action: &str) -> String {
+    scraper::Html::parse_document(html)
+        .select(&scraper::Selector::parse("a[href]").unwrap())
+        .filter_map(|anchor| anchor.value().attr("href"))
+        .find(|url| url.contains(&format!("/{action}?")))
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn community_moderation_links_require_untampered_unexpired_signatures() {
+    use freek_dev::models::{Link, User};
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    let mut user = app
+        .scope(async || User::query().find(1).await)
+        .await
+        .unwrap()
+        .unwrap();
+    user.email_verified_at = Some(laravel::time::Timestamp::now());
+    app.post("/community/link/create")
+        .acting_as(&user)
+        .form(serde_json::json!({"title":"Signed actions", "url":"https://example.test/signed"}))
+        .await
+        .assert_status(302);
+    let messages = mail.queued::<laravel::mail::Message>();
+    let mut urls = Vec::new();
+    for action in ["approve", "approve-and-create-post", "reject"] {
+        let signed = moderation_url(messages[0].html().unwrap(), action);
+        app.get(format!("/links/1/{action}"))
+            .await
+            .assert_status(403);
+        app.get(format!("{signed}&unexpected=1"))
+            .await
+            .assert_status(403);
+        app.get(signed.replace("/links/1/", "/links/2/"))
+            .await
+            .assert_status(403);
+        app.get(signed.replace("http://localhost/", "http://attacker.test/"))
+            .await
+            .assert_status(403);
+        urls.push(signed);
+    }
+    app.travel(std::time::Duration::from_secs(32 * 24 * 3600));
+    for url in urls {
+        app.get(url).await.assert_status(403);
+    }
+    app.scope(async || {
+        assert_eq!(Link::query().first().await?.unwrap().status, "pending");
+        assert_eq!(Post::query().count().await?, 4);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(mail.queued::<laravel::mail::Message>().len(), 1);
+}
+
+#[tokio::test]
+async fn community_approve_and_create_post_schedules_drafts_once_on_free_brussels_weekdays() {
+    use freek_dev::models::{Link, User};
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    let mut user = app
+        .scope(async || User::query().find(1).await)
+        .await
+        .unwrap()
+        .unwrap();
+    user.email_verified_at = Some(laravel::time::Timestamp::now());
+    // Friday is occupied by an unpublished post, followed by the DST-change weekend.
+    app.travel_to(
+        "2026-03-27T17:23:45Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    app.scope(async || {
+        Post::query()
+            .filter(Post::id.eq(3))
+            .update()
+            .publish_date("2026-03-27T01:02:03".parse::<laravel::time::civil::DateTime>()?)
+            .await
+    })
+    .await
+    .unwrap();
+    for (suffix, expected) in [
+        ("first", "2026-03-30T14:23:45"),
+        ("second", "2026-03-31T14:23:45"),
+    ] {
+        app.post("/community/link/create").acting_as(&user)
+            .form(serde_json::json!({"title":format!("Community {suffix}"), "url":format!("https://example.test/{suffix}"), "text":"**Useful** <script>untrusted</script>"}))
+            .await.assert_status(302);
+        let messages = mail.queued::<laravel::mail::Message>();
+        let submitted = messages.last().unwrap();
+        let approve = moderation_url(submitted.html().unwrap(), "approve");
+        let create_post = moderation_url(submitted.html().unwrap(), "approve-and-create-post");
+        app.get(&create_post)
+            .await
+            .assert_ok()
+            .assert_see("Link approved and post created");
+        app.get(&create_post)
+            .await
+            .assert_ok()
+            .assert_see("Link already approved");
+        app.get(approve)
+            .await
+            .assert_ok()
+            .assert_see("Link already approved");
+        let post = app
+            .scope(async || {
+                let post = Post::query()
+                    .filter(Post::external_url.eq(format!("https://example.test/{suffix}")))
+                    .first()
+                    .await?
+                    .unwrap();
+                assert_eq!(post.submitted_by_user_id, Some(user.id));
+                assert_eq!(post.title, format!("Community {suffix}"));
+                assert_eq!(
+                    post.text.as_deref(),
+                    Some("**Useful** <script>untrusted</script>")
+                );
+                assert_eq!(post.slug, format!("community-{suffix}"));
+                assert!(!post.published);
+                assert!(!post.original_content);
+                assert!(post.send_automated_tweet);
+                assert_eq!(
+                    post.publish_date,
+                    Some(expected.parse::<laravel::time::civil::DateTime>()?)
+                );
+                assert!(
+                    post.html
+                        .as_ref()
+                        .unwrap()
+                        .contains("<strong>Useful</strong>")
+                );
+                assert!(!post.html.as_ref().unwrap().contains("<script>"));
+                assert!(!post.preview_secret.is_empty());
+                let link = Link::query()
+                    .filter(Link::url.eq(format!("https://example.test/{suffix}")))
+                    .first()
+                    .await?
+                    .unwrap();
+                assert_eq!(link.status, "approved");
+                assert_eq!(
+                    link.publish_date,
+                    Some("2026-03-27T17:23:45Z".parse::<laravel::time::Timestamp>()?)
+                );
+                Ok::<_, laravel::Error>(post)
+            })
+            .await
+            .unwrap();
+        app.get(post.path()).await.assert_not_found();
+    }
+    assert_eq!(mail.queued::<laravel::mail::Message>().len(), 4);
+    app.scope(async || {
+        assert_eq!(Post::query().count().await?, 6);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn community_submission_mail_warns_about_published_and_scheduled_posts_and_rejection_sends_no_mail()
+ {
+    use freek_dev::models::{Link, User};
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    let mut user = app
+        .scope(async || User::query().find(1).await)
+        .await
+        .unwrap()
+        .unwrap();
+    user.email_verified_at = Some(laravel::time::Timestamp::now());
+    for (id, status) in [(2_i64, "published"), (3, "scheduled")] {
+        app.scope(async || {
+            Post::query()
+                .filter(Post::id.eq(id))
+                .update()
+                .external_url(format!("https://example.test/existing-{id}"))
+                .await
+        })
+        .await
+        .unwrap();
+        app.post("/community/link/create").acting_as(&user)
+            .form(serde_json::json!({"title":"Another submission", "url":format!("https://example.test/existing-{id}")}))
+            .await.assert_status(302);
+        let messages = mail.queued::<laravel::mail::Message>();
+        let submitted = messages.last().unwrap();
+        assert!(submitted.has_to("freek@spatie.be"));
+        let html = submitted.html().unwrap();
+        assert!(html.contains(&format!("already {status}")));
+        assert!(html.contains(&format!("http://localhost/{id}-article-{id}")));
+        assert!(html.contains(if id == 2 {
+            "Feb 1, 2026"
+        } else {
+            "Mar 1, 2026"
+        }));
+        let rejection = moderation_url(html, "reject");
+        app.get(&rejection)
+            .await
+            .assert_ok()
+            .assert_see("Link rejected");
+        app.get(&rejection).await.assert_ok();
+        app.scope(async || {
+            assert_eq!(
+                Link::query()
+                    .filter(Link::url.eq(format!("https://example.test/existing-{id}")))
+                    .first()
+                    .await?
+                    .unwrap()
+                    .status,
+                "rejected"
+            );
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+    }
+    assert_eq!(mail.queued::<laravel::mail::Message>().len(), 2);
+}
+
+#[tokio::test]
+async fn community_create_post_keeps_php_same_day_scheduling_even_after_fourteen() {
+    use freek_dev::{community, models::Link};
+    let app = app().await;
+    let _mail = app.scope(async || laravel::mail::fake()).await;
+    app.travel_to(
+        "2024-01-01T22:00:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    app.scope(async || {
+        for expected in ["2024-01-01T14:00:00", "2024-01-02T14:00:00"] {
+            let link = create!(Link {
+                user_id: 1_i64,
+                title: "An article",
+                slug: "an-article",
+                url: format!("https://example.test/{expected}"),
+                status: "pending"
+            })
+            .await?;
+            assert_eq!(
+                community::approve_link_and_create_post(link.id).await?,
+                Some(expected.parse::<laravel::time::civil::DateTime>()?)
+            );
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

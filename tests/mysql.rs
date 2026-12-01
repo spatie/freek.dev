@@ -23,7 +23,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path("/api/transactional-mails/send"))
         .respond_with(wiremock::ResponseTemplate::new(204))
-        .expect(3)
+        .expect(5)
         .mount(&mailcoach)
         .await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
@@ -642,4 +642,88 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     })
     .await
     .unwrap();
+
+    let mut reader = app
+        .scope(async || freek_dev::models::User::query().find(1).await)
+        .await
+        .unwrap()
+        .unwrap();
+    reader.email_verified_at = Some(laravel::time::Timestamp::now());
+    app.post("/community/link/create").acting_as(&reader)
+        .form(serde_json::json!({"title":"Submitted MySQL guide", "url":"https://example.test/mysql-submission", "text":"**Helpful** <script>unsafe</script>"}))
+        .await.assert_status(302).assert_header("location", "/community/thanks");
+    app.command("queue:work database --stop-when-empty --max-time=10")
+        .await
+        .assert_successful();
+    let submitted: serde_json::Value = mailcoach
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|request| request.url.path() == "/api/transactional-mails/send")
+        .map(|request| request.body_json::<serde_json::Value>().unwrap())
+        .find(|mail| mail["subject"] == "A link was submitted")
+        .unwrap();
+    let html = submitted["html"].as_str().unwrap();
+    assert!(html.contains("<strong>Helpful</strong>"));
+    assert!(!html.contains("<script>"));
+    let document = scraper::Html::parse_document(html);
+    let signed = document
+        .select(&scraper::Selector::parse("a[href]").unwrap())
+        .filter_map(|anchor| anchor.value().attr("href"))
+        .find(|url| url.contains("/approve-and-create-post?"))
+        .unwrap();
+    app.get(signed)
+        .await
+        .assert_ok()
+        .assert_see("Link approved and post created");
+    app.get(signed)
+        .await
+        .assert_ok()
+        .assert_see("Link already approved");
+    app.command("queue:work database --stop-when-empty --max-time=10")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        let post = Post::query()
+            .filter(Post::external_url.eq("https://example.test/mysql-submission"))
+            .first()
+            .await?
+            .unwrap();
+        assert_eq!(post.submitted_by_user_id, Some(reader.id));
+        assert_eq!(post.title, "Submitted MySQL guide");
+        assert!(!post.published);
+        assert_eq!(
+            post.publish_date,
+            Some("2026-12-01T14:00:00".parse::<laravel::time::civil::DateTime>()?)
+        );
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
+        assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
+        assert_eq!(
+            freek_dev::models::Link::query()
+                .filter(freek_dev::models::Link::url.eq("https://example.test/mysql-submission"))
+                .first()
+                .await?
+                .unwrap()
+                .status,
+            "approved"
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    let mails = mailcoach.received_requests().await.unwrap();
+    let approved: Vec<serde_json::Value> = mails
+        .iter()
+        .filter(|request| request.url.path() == "/api/transactional-mails/send")
+        .map(|request| request.body_json().unwrap())
+        .filter(|mail: &serde_json::Value| mail["subject"] == "Your link was approved")
+        .collect();
+    assert_eq!(approved.len(), 1);
+    assert!(
+        approved[0]["html"]
+            .as_str()
+            .unwrap()
+            .contains("Submitted MySQL guide")
+    );
 }

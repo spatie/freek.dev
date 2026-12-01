@@ -15,6 +15,10 @@ pub struct Post {
     pub archived: bool,
     pub original_content: bool,
     pub external_url: Option<String>,
+    pub submitted_by_user_id: Option<i64>,
+    #[default]
+    pub send_automated_tweet: bool,
+    pub author_twitter_handle: Option<String>,
     pub shared_tweet_url: Option<String>,
     pub shared_tweet_text: Option<String>,
     pub shared_tweet_author: Option<String>,

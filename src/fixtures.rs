@@ -43,6 +43,9 @@ pub async fn schema() -> laravel::Result<()> {
             table.boolean("archived").default(false);
             table.boolean("original_content").default(false);
             table.string("external_url").nullable();
+            table.big_integer("submitted_by_user_id").nullable();
+            table.boolean("send_automated_tweet").default(true);
+            table.string("author_twitter_handle").nullable();
             table.string("shared_tweet_url").nullable();
             table.text("shared_tweet_text").nullable();
             table.string("shared_tweet_author").nullable();

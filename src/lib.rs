@@ -1,7 +1,7 @@
 use laravel::{Application, foundation::ApplicationBuilder};
 
 mod auth;
-mod community;
+pub mod community;
 mod content;
 pub mod copy_preview;
 pub mod edge_cache;
@@ -174,6 +174,12 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                     .middleware(laravel::auth::RequireVerifiedEmail);
                 route
                     .get("/links/{link}/approve", community::approve)
+                    .middleware(laravel::http::middleware::ValidateSignature);
+                route
+                    .get(
+                        "/links/{link}/approve-and-create-post",
+                        community::approve_and_create_post,
+                    )
                     .middleware(laravel::http::middleware::ValidateSignature);
                 route
                     .get("/links/{link}/reject", community::reject)

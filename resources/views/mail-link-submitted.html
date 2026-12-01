@@ -2,9 +2,10 @@
 {% block content %}
 <p>Hi,</p>
 <p>A link titled “<a href="{{ link.url }}">{{ link.title }}</a>” was submitted by {{ email }}.</p>
-<p>{{ link.text }}</p>
-{% if existing %}<p>This link already exists as “{{ existing.title }}”. You probably want to reject this submission.</p>{% endif %}
+{{ description|safe }}
+{% if existing %}<p>This link is already {{ 'published' if existing.published else 'scheduled' }} as <a href="{{ existing_url }}">{{ existing.title }}</a>{% if existing_date %} on {{ existing_date }}{% endif %}. You probably want to reject this submission.</p>{% endif %}
 <p><a href="{{ approve }}">Approve</a></p>
+<p><a href="{{ approve_and_create_post }}">Approve and create post</a></p>
 <p><a href="{{ reject }}">Reject link</a></p>
 <p>Kr,<br>Your blog</p>
 {% endblock %}
