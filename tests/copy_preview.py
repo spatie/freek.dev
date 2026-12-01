@@ -1,5 +1,6 @@
 """Opt-in loopback-only copy rehearsal against original source DDL and the real app."""
 
+import contextlib
 import dataclasses
 import gzip
 import hashlib
@@ -19,10 +20,12 @@ import pymysql
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
 spec = importlib.util.spec_from_file_location("copy_preview", ROOT / "scripts/copy_preview.py")
 copy = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = copy
 spec.loader.exec_module(copy)
+import cloud_copy_runtime as cloud
 SPOOL = ROOT / ".amp/in/orb-backup"
 
 
@@ -30,7 +33,9 @@ SPOOL = ROOT / ".amp/in/orb-backup"
 class LocalCopyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.admin = pymysql.connect(unix_socket="/run/mysqld/mysqld.sock", user="root", autocommit=True)
+        cls.tcp = os.environ.get("BLOG_COPY_TEST_TCP") == "1"
+        cls.admin = pymysql.connect(**({"host": "127.0.0.1"} if cls.tcp else {
+            "unix_socket": "/run/mysqld/mysqld.sock"}), user="root", autocommit=True)
         cls.prefix = "freek_migration_test_copy_" + secrets.token_hex(5)
         cls.user = "copy_test_" + secrets.token_hex(8)
         cls.password = secrets.token_urlsafe(32)
@@ -76,14 +81,16 @@ class LocalCopyTests(unittest.TestCase):
     def fixture(cls, database):
         for path in (ROOT / "database/source/mysql-schema.sql", ROOT / "tests/fixtures/mysql-source-additions.sql"):
             with path.open("rb") as source:
-                subprocess.run(["mysql", "--user=root", database.database], stdin=source,
+                subprocess.run(["mysql", "--user=root", *(["--protocol=TCP", "--host=127.0.0.1"] if cls.tcp else []),
+                                database.database], stdin=source,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True)
 
     @classmethod
     def migrate(cls):
+        driver = "mysql" if cls.tcp else "mariadb"
         environment = {**os.environ, "APP_ENV": "testing", "APP_DEBUG": "false",
                        "APP_KEY": "base64:" + "eHh4" * 10 + "eHg=", "APP_URL": "http://localhost",
-                       "DATABASE_URL": f"mariadb://{cls.target.user}:{cls.password}@127.0.0.1/{cls.target.database}",
+                       "DATABASE_URL": f"{driver}://{cls.target.user}:{cls.password}@127.0.0.1/{cls.target.database}",
                        "DB_CONNECTION": "mysql", "BLOG_READONLY_COPY": "true", "MAIL_MAILER": "log"}
         result = subprocess.run([str(ROOT / "target/debug/freek-dev"), "migrate", "--force"],
                                 env=environment, cwd=ROOT, stdout=subprocess.PIPE,
@@ -154,6 +161,47 @@ class LocalCopyTests(unittest.TestCase):
         with self.source.connect() as source:
             self.assertEqual(copy.query(source, "SELECT name,password FROM users"), (("Private name", "private-hash"),))
             self.assertEqual(copy.query(source, "SELECT COUNT(*) FROM links"), ((2,),))
+
+    def test_cloud_source_to_rust_migration_uses_one_spool_and_revokes_after_completion(self):
+        active, peaks = set(), []
+        temporary_file = copy.tempfile.TemporaryFile
+
+        @contextlib.contextmanager
+        def tracked(*args, **kwargs):
+            with temporary_file(*args, **kwargs) as spool:
+                descriptor = spool.fileno()
+                active.add(descriptor)
+                peaks.append(len(active))
+                self.assertTrue(os.readlink(f"/proc/self/fd/{descriptor}").endswith(" (deleted)"))
+                self.assertEqual(os.fstat(descriptor).st_mode & 0o777, 0o600)
+                try:
+                    yield spool
+                finally:
+                    active.remove(descriptor)
+
+        environment = {"APP_ENV": "testing", "APP_DEBUG": "false", "APP_URL": "http://localhost",
+                       "APP_KEY": "base64:" + "eHh4" * 10 + "eHg=", "BLOG_READONLY_COPY": "1",
+                       "DATABASE_URL": f"mariadb://{self.target.user}:{self.target.password}@127.0.0.1/{self.target.database}",
+                       "DB_CONNECTION": "mysql", "MAIL_MAILER": "log",
+                       "PATH": str(ROOT / "target/debug") + os.pathsep + os.environ["PATH"]}
+        with self.accounts.reader() as reader:
+            def verify(connection):
+                cloud.verify_runtime(connection)
+                self.assertTrue(self.accounts.exists(reader.user))
+                self.assertEqual(self.ready(), ((0,),))
+                self.assertEqual(copy.query(connection, "SELECT id,title,submitted_by_user_id FROM posts WHERE published=TRUE"),
+                                 ((81, "Public title", 71),))
+                self.assertEqual(copy.query(connection, "SELECT id FROM links"), ((91,),))
+                self.assertEqual(copy.query(connection, "SELECT id FROM newsletter_testimonials"), ((101,),))
+            with patch.dict(os.environ, environment), patch.object(copy.tempfile, "TemporaryFile", tracked):
+                result = cloud.copy_source(reader, self.target, SPOOL, cloud.migrate_runtime, verify)
+            self.assertGreater(result["ciphertext_bytes"], 32)
+            self.assertEqual(self.ready(), ((1,),))
+        self.assertFalse(self.accounts.exists(reader.user))
+        self.assertEqual(max(peaks), 1)
+        self.assertEqual(active, set())
+        with self.source.connect() as connection:
+            self.assertEqual(copy.query(connection, "SELECT name,password FROM users"), (("Private name", "private-hash"),))
 
     def test_auth_digest_size_expiry_identity_caps_and_truncation_precede_writes(self):
         cases = [

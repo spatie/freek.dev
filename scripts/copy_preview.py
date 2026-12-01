@@ -11,6 +11,7 @@ import re
 import secrets
 import shutil
 import signal
+import ssl
 import subprocess
 import tempfile
 import time
@@ -49,6 +50,14 @@ class CopyError(RuntimeError):
     """Messages contain no SQL, credentials or copied values."""
 
 
+class TLSConnection(pymysql.connections.Connection):
+    def _request_authentication(self):
+        # PyMySQL 1.1.2 otherwise falls back to cleartext when the peer omits SSL.
+        if not self.server_capabilities & pymysql.constants.CLIENT.SSL:
+            raise CopyError("Remote database refused TLS")
+        super()._request_authentication()
+
+
 def identifier(value):
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", value):
         raise CopyError("Invalid database identifier")
@@ -74,10 +83,12 @@ class Database:
 
     def connect(self):
         self.validate()
-        return pymysql.connect(host=self.host, port=self.port, user=self.user,
-                               password=self.password, database=self.database,
-                               autocommit=True, connect_timeout=5, read_timeout=30,
-                               write_timeout=30, local_infile=False, charset="utf8mb4")
+        connection = TLSConnection if self.host != "127.0.0.1" else pymysql.connect
+        return connection(host=self.host, port=self.port, user=self.user,
+                          password=self.password, database=self.database,
+                          autocommit=True, connect_timeout=5, read_timeout=30,
+                          write_timeout=30, local_infile=False, charset="utf8mb4",
+                          ssl=ssl.create_default_context() if self.host != "127.0.0.1" else None)
 
 
 def query(connection, sql, parameters=None):
@@ -262,6 +273,10 @@ def export(reader, target, master, output, cap=CIPHER_CAP):
                    "--user", reader.user, reader.database, *sorted(names)]
         if "MariaDB" not in subprocess.check_output([executable, "--version"], text=True):
             command.insert(1, "--set-gtid-purged=OFF")
+            if reader.host != "127.0.0.1":
+                command.insert(1, "--ssl-mode=VERIFY_IDENTITY")
+        elif reader.host != "127.0.0.1":
+            command.insert(1, "--ssl-verify-server-cert")
         dump = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 env={**os.environ, "MYSQL_PWD": reader.password})
         children.append(dump)
@@ -303,12 +318,14 @@ def receive(stream, manifest, tag, master, target, output, cap=CIPHER_CAP):
         size += len(chunk)
         if size > cap or size > manifest["size"]:
             raise CopyError("Ciphertext cap exceeded")
-        output.write(chunk)
+        if output is not None:
+            output.write(chunk)
         digest.update(chunk)
     if size != manifest["size"] or digest.hexdigest() != manifest["sha256"]:
         raise CopyError("Ciphertext digest or size mismatch")
     unexpired(manifest)
-    output.flush()
+    if output is not None:
+        output.flush()
 
 
 def plaintext(ciphertext, master, sql_cap=SQL_CAP):
@@ -382,50 +399,59 @@ def restore(stream, manifest, tag, master, target, spool_dir, migrate, verify,
     # Anonymous ciphertext only. Neither SQL nor keys are persisted to a file.
     with tempfile.TemporaryFile(dir=spool_dir) as ciphertext:
         receive(stream, manifest, tag, master, target, ciphertext, cap)
-        for _ in plaintext(ciphertext, master, sql_cap):
-            pass
-        unexpired(manifest)
-        with target.connect() as connection:
-            if query(connection, "SELECT DATABASE(),@@port")[0] != (target.database, target.port):
-                raise CopyError("Connected target identity mismatch")
-            verify_grants(connection, target.database, select_only=False)
-            if not tables(connection) <= SOURCE_TABLES | NATIVE_TABLES | PROTECTED:
-                raise CopyError("Target schema inventory requires review")
-            lock = "freek-copy:" + hashlib.sha256(target.identity().encode()).hexdigest()[:40]
-            if query(connection, "SELECT GET_LOCK(%s,0)", (lock,))[0][0] != 1:
-                raise CopyError("Another restore owns this target")
-            try:
-                connection.begin()
-                if len(query(connection, "SELECT ready FROM rust_copy_preview_state WHERE id=1 FOR UPDATE")) != 1:
-                    raise CopyError("Readiness guard is missing")
-                unexpired(manifest)
-                query(connection, "INSERT INTO rust_copy_transfers (id) VALUES (%s)", (manifest["id"],))
-                query(connection, "UPDATE rust_copy_preview_state SET ready=FALSE WHERE id=1")
-                connection.commit()
-                with processes() as children:
-                    command = ["mysql", "--protocol=TCP", "--host", target.host, "--port", str(target.port),
-                               "--user", target.user, "--binary-mode", "--local-infile=0", "--skip-reconnect",
-                               "--connect-timeout=5", target.database]
-                    importer = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                                stderr=subprocess.DEVNULL,
-                                                env={**os.environ, "MYSQL_PWD": target.password})
-                    children.append(importer)
-                    for chunk in plaintext(ciphertext, master, sql_cap):
-                        importer.stdin.write(chunk)
-                    importer.stdin.close()
-                    if importer.wait(timeout=30):
-                        raise CopyError("Target import failed")
-                sanitized(connection)
-                migrate()
-                verify_sanitized(connection)
-                verify(connection)
-                unexpired(manifest)
-                if query(connection, "SELECT ready FROM rust_copy_preview_state WHERE id=1")[0] != (0,):
-                    raise CopyError("Readiness changed before verification")
-                query(connection, "UPDATE rust_copy_preview_state SET ready=TRUE WHERE id=1")
-            finally:
-                connection.rollback()
-                query(connection, "SELECT RELEASE_LOCK(%s)", (lock,))
+        restore_spooled(ciphertext, manifest, tag, master, target, migrate, verify, cap, sql_cap)
+
+
+def restore_spooled(ciphertext, manifest, tag, master, target, migrate, verify,
+                    cap=CIPHER_CAP, sql_cap=SQL_CAP):
+    ciphertext.seek(0)
+    receive(ciphertext, manifest, tag, master, target, None, cap)
+    for _ in plaintext(ciphertext, master, sql_cap):
+        pass
+    unexpired(manifest)
+    with target.connect() as connection:
+        if query(connection, "SELECT DATABASE(),@@port")[0] != (target.database, target.port):
+            raise CopyError("Connected target identity mismatch")
+        verify_grants(connection, target.database, select_only=False)
+        if not tables(connection) <= SOURCE_TABLES | NATIVE_TABLES | PROTECTED:
+            raise CopyError("Target schema inventory requires review")
+        lock = "freek-copy:" + hashlib.sha256(target.identity().encode()).hexdigest()[:40]
+        if query(connection, "SELECT GET_LOCK(%s,0)", (lock,))[0][0] != 1:
+            raise CopyError("Another restore owns this target")
+        try:
+            connection.begin()
+            if len(query(connection, "SELECT ready FROM rust_copy_preview_state WHERE id=1 FOR UPDATE")) != 1:
+                raise CopyError("Readiness guard is missing")
+            unexpired(manifest)
+            query(connection, "INSERT INTO rust_copy_transfers (id) VALUES (%s)", (manifest["id"],))
+            query(connection, "UPDATE rust_copy_preview_state SET ready=FALSE WHERE id=1")
+            connection.commit()
+            with processes() as children:
+                command = ["mysql", "--protocol=TCP", "--host", target.host, "--port", str(target.port),
+                           "--user", target.user, "--binary-mode", "--local-infile=0", "--skip-reconnect",
+                           "--connect-timeout=5", target.database]
+                if target.host != "127.0.0.1":
+                    command.insert(1, "--ssl-mode=VERIFY_IDENTITY")
+                importer = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL,
+                                            env={**os.environ, "MYSQL_PWD": target.password})
+                children.append(importer)
+                for chunk in plaintext(ciphertext, master, sql_cap):
+                    importer.stdin.write(chunk)
+                importer.stdin.close()
+                if importer.wait(timeout=30):
+                    raise CopyError("Target import failed")
+            sanitized(connection)
+            migrate()
+            verify_sanitized(connection)
+            verify(connection)
+            unexpired(manifest)
+            if query(connection, "SELECT ready FROM rust_copy_preview_state WHERE id=1")[0] != (0,):
+                raise CopyError("Readiness changed before verification")
+            query(connection, "UPDATE rust_copy_preview_state SET ready=TRUE WHERE id=1")
+        finally:
+            connection.rollback()
+            query(connection, "SELECT RELEASE_LOCK(%s)", (lock,))
 
 
 def copy(accounts, target, spool_dir, migrate, verify, cap=CIPHER_CAP):

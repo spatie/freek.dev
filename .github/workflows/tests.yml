@@ -57,6 +57,19 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --all-features --locked --offline -- -D warnings
       - run: cargo test --all-features --locked --offline
+      - name: Check copy adapter without Cloud access
+        run: |
+          python3 -m venv "$RUNNER_TEMP/copy-venv"
+          "$RUNNER_TEMP/copy-venv/bin/pip" install -r scripts/requirements-copy.txt
+          PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/copy-venv/bin/python" tests/cloud_copy.py
+      - name: Exercise original-DDL copy and cleanup on disposable MySQL
+        env:
+          BLOG_LOCAL_COPY_TESTS: "1"
+          BLOG_COPY_TEST_TCP: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          cargo build --features fixtures --locked --offline
+          "$RUNNER_TEMP/copy-venv/bin/python" tests/copy_preview.py
       - name: Exercise disposable MySQL fixture HTTP routes
         env:
           BLOG_TEST_MYSQL_URL: mysql://root@127.0.0.1/freek_migration_test_ci
