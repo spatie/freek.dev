@@ -22,6 +22,15 @@ for (const frame of document.querySelectorAll('[data-newsletter-content]')) {
 }
 
 const searchForm = document.querySelector('[data-search-form]');
+if (searchForm && document.body.hasAttribute('data-readonly-copy')) {
+  const input = searchForm.querySelector('input[type="search"]');
+  searchForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const url = new URL('/search', location.origin);
+    if (input.value) url.searchParams.set('query', input.value);
+    location.assign(url);
+  });
+}
 if (searchForm && !document.body.hasAttribute('data-readonly-copy')) {
   const input = searchForm.querySelector('input[type="search"]');
   const results = document.querySelector('[data-search-results]');
