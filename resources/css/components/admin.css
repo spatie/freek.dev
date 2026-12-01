@@ -9,7 +9,6 @@
   .admin :is(button,input,textarea,select) { font: inherit; }
   .admin :is(input:not([type=checkbox]):not([type=hidden]),textarea,select) { background: white; border: 1px solid var(--color-slate-300); border-radius: 6px; color: var(--admin-ink); padding: 9px 12px; font-size: 16px; min-height: 44px; max-width: 100%; }
   .admin input[type=checkbox] { width: 18px; height: 18px; border-radius: 4px; accent-color: var(--color-blue-600); cursor: pointer; }
-  .admin :is(input,textarea,select)[aria-invalid=true] { border-color: var(--color-red-600); }
   .admin input[readonly] { background: var(--color-slate-100); color: var(--admin-muted); }
   .admin-sidebar { position: fixed; inset: 0 auto 0 0; width: 232px; padding: 28px 18px; background: white; border-right: 1px solid var(--admin-line); overflow-y: auto; display: flex; flex-direction: column; gap: 22px; }
   .admin .admin-brand { color: var(--admin-ink); font-weight: 700; font-size: 23px; display: flex; align-items: baseline; justify-content: space-between; padding: 0 10px; }
@@ -139,3 +138,5 @@
     .admin-field textarea[name=text] { font-size: 16px; }
   }
 }
+
+.admin :is(input,textarea,select)[aria-invalid=true] { border-color: var(--color-red-600); }
