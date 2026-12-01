@@ -20,11 +20,12 @@ pub fn reading_time(text: &str) -> usize {
     });
     // The source counts ASCII words in raw Markdown after strip_tags, not rendered HTML.
     static WORDS: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"[a-zA-Z][a-zA-Z'-]*").expect("static PHP word regex"));
-    WORDS
-        .find_iter(&TAGS.replace_all(text, ""))
-        .count()
-        .div_ceil(200)
+        LazyLock::new(|| Regex::new(r"[a-zA-Z'-]+").expect("static PHP word regex"));
+    let text = TAGS.replace_all(text, "");
+    // PHP permits standalone hyphens/apostrophes, except these string-boundary characters.
+    let text = text.strip_prefix(['-', '\'']).unwrap_or(text.as_ref());
+    let text = text.strip_suffix('-').unwrap_or(text);
+    WORDS.find_iter(text).count().div_ceil(200)
 }
 
 pub fn full_html(post: &Post) -> String {

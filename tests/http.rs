@@ -997,6 +997,7 @@ async fn keep_reading_preserves_related_priority_visibility_limits_and_reading_t
                 ),
                 9 => format!("{}last", "one-two can't ".repeat(100)),
                 10 => String::new(),
+                11 => format!("{} - ", "word ".repeat(200)),
                 _ => "A short post".into(),
             };
             create!(Post {
@@ -1062,6 +1063,7 @@ async fn keep_reading_preserves_related_priority_visibility_limits_and_reading_t
     assert!(rows[0].contains("2 min read"));
     assert!(rows[1].contains("1 min read"));
     assert!(rows[3].contains("0 min read"));
+    assert!(rows[4].contains("2 min read"));
     assert!(
         section
             .select(&scraper::Selector::parse("script").unwrap())
