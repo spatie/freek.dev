@@ -17,7 +17,7 @@ sha1 = "0.11"
 hmac = "0.13"
 hex = "0.4"
 url = "2"
-spatie-markdown = { git = "https://github.com/spatie/laravel-markdown-rust", rev = "6e74330c654c7f4d90cef63e146f6ba5fb10b42f" }
+spatie-laravel-markdown = { git = "https://github.com/spatie/laravel-markdown-rust", rev = "f24fc7fcf2910a355831719e28c4b31502b1ce07" }
 spatie-laravel-tags = { git = "https://github.com/spatie/laravel-tags-rust", rev = "8132e95862af126546ad316c2eb1a145ec189b78" }
 spatie-laravel-translatable = { git = "https://github.com/spatie/laravel-translatable-rust", rev = "45a60d428f0e5ee7f492546c3acf4e0436cc7453" }
 spatie-laravel-feed = { git = "https://github.com/spatie/laravel-feed-rust", rev = "92db5475346b7fb3a32a20ac6b9309c0ecf16dfb" }

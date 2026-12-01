@@ -1343,6 +1343,7 @@ dependencies = [
  "spatie-laravel-honeypot",
  "spatie-laravel-mailcoach-mailer",
  "spatie-laravel-mailcoach-sdk",
+ "spatie-laravel-markdown",
  "spatie-laravel-missing-page-redirector",
  "spatie-laravel-og-image",
  "spatie-laravel-responsecache",
@@ -1351,7 +1352,6 @@ dependencies = [
  "spatie-laravel-suspicious-login",
  "spatie-laravel-tags",
  "spatie-laravel-translatable",
- "spatie-markdown",
  "tokio",
  "url",
  "wiremock",
@@ -4429,6 +4429,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_yaml_ng"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b4db627b98b36d4203a7b458cf3573730f2bb591b28871d916dfa9efabfd41f"
+dependencies = [
+ "indexmap",
+ "itoa",
+ "ryu",
+ "serde",
+ "unsafe-libyaml",
+]
+
+[[package]]
 name = "servo_arc"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4732,6 +4745,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "spatie-laravel-markdown"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-markdown-rust?rev=f24fc7fcf2910a355831719e28c4b31502b1ce07#f24fc7fcf2910a355831719e28c4b31502b1ce07"
+dependencies = [
+ "ammonia",
+ "hex",
+ "html-escape 0.2.15",
+ "laravel-rust",
+ "pulldown-cmark",
+ "serde_yaml_ng",
+ "sha2 0.11.3",
+ "slug",
+ "spatie-laravel-package-tools",
+ "syntect",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "spatie-laravel-missing-page-redirector"
 version = "0.1.0"
 source = "git+https://github.com/spatie/laravel-missing-page-redirector-rust?rev=2b8448ad4c8cffa35f1706fd98b76a2bb2469c18#2b8448ad4c8cffa35f1706fd98b76a2bb2469c18"
@@ -4866,22 +4897,6 @@ dependencies = [
  "serde",
  "serde_json",
  "spatie-laravel-package-tools",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "spatie-markdown"
-version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-markdown-rust?rev=6e74330c654c7f4d90cef63e146f6ba5fb10b42f#6e74330c654c7f4d90cef63e146f6ba5fb10b42f"
-dependencies = [
- "ammonia",
- "hex",
- "html-escape 0.2.15",
- "laravel-rust",
- "pulldown-cmark",
- "sha2 0.11.3",
- "slug",
- "syntect",
  "thiserror 2.0.21",
 ]
 
@@ -5789,6 +5804,12 @@ dependencies = [
  "crypto-common 0.2.2",
  "ctutils",
 ]
+
+[[package]]
+name = "unsafe-libyaml"
+version = "0.2.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
 name = "untrusted"
