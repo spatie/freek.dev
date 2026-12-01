@@ -20,17 +20,33 @@ const MIGRATIONS: [&str; 9] = [
     "2026_12_01_000008_upgrade_native_search",
 ];
 
+#[derive(Debug)]
+struct FixtureRejection(&'static str);
+
+impl std::fmt::Display for FixtureRejection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.0)
+    }
+}
+
+impl std::error::Error for FixtureRejection {}
+
 fn require(condition: bool, message: &'static str) -> laravel::Result<()> {
     if !condition {
-        return Err(laravel::Error::msg(message));
+        return Err(laravel::Error::new(500, FixtureRejection(message)));
     }
     Ok(())
 }
 
 #[laravel::console::command("fixtures:reopen-preview")]
 pub async fn reopen(console: &mut Console) -> laravel::Result<()> {
-    verify_and_reopen(console).await.map_err(|_| {
-        laravel::Error::msg("Fixture preview remains closed: target, inventory, migrations or copy-state verification failed")
+    verify_and_reopen(console).await.map_err(|error| {
+        // Only our compile-time rejection text is printable, never database messages or values.
+        let reason = error.downcast_ref::<FixtureRejection>().map_or(
+            "Database/configuration operation failed at the last reported check",
+            |rejection| rejection.0,
+        );
+        laravel::Error::msg(format!("Fixture preview remains closed: {reason}"))
     })?;
     console.info("Verified existing synthetic fixtures, empty copy ledger, idle restore locks and native migrations; sanitized fixture secrets/caches and atomically reopened the isolated preview. No fixtures reset or reseeded.");
     Ok(())
@@ -69,7 +85,8 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
 
     // Importers must acquire this same row before inserting their durable transfer ID or writing
     // content. Refuse both historical/partial attempts and an owner waiting on our row lock.
-    verify_no_copy(&mut tx).await?;
+    verify_no_copy(&mut tx, console).await?;
+    console.info("Checking schema executables and transactional table engines.");
     for sql in [
         "SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE()",
         "SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema=DATABASE()",
@@ -95,7 +112,16 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
     if tables.contains("suspicious_login_attempts_v1") {
         expected.insert("suspicious_login_attempts_v1".into());
     }
+    if tables != expected {
+        let missing: Vec<_> = expected.difference(&tables).cloned().collect();
+        console.info(format!(
+            "Table inventory rejected: missing known tables [{}]; unrecognized table count {}.",
+            missing.join(", "),
+            tables.difference(&expected).count()
+        ));
+    }
     require(tables == expected, "Unexpected fixture table inventory")?;
+    console.info("Checking required-empty authentication, queue and other content tables.");
     for table in &tables {
         if matches!(
             table.as_str(),
@@ -115,6 +141,9 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
             .query(AssertSqlSafe(format!("SELECT COUNT(*) FROM `{table}`")))
             .scalar()
             .await?;
+        if count != Some(0) {
+            console.info(format!("Required-empty fixture table rejected: {table}."));
+        }
         require(count == Some(0), "Nonfixture or executable state exists")?;
     }
     require(
@@ -124,6 +153,7 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
             == Some(1),
         "Ambiguous readiness state",
     )?;
+    console.info("Checking exact source and native migration ledger.");
     verify_migrations(&mut tx).await?;
     console.info(
         "Empty copy state, transactional schema inventory and native migration ledger verified.",
@@ -168,7 +198,7 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
             == Some(0),
         "Fixture secret sanitation failed",
     )?;
-    verify_no_copy(&mut tx).await?;
+    verify_no_copy(&mut tx, console).await?;
     tx.query("UPDATE rust_copy_preview_state SET ready=TRUE WHERE id=1 AND ready=FALSE")
         .update()
         .await?;
@@ -176,7 +206,11 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn verify_no_copy(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
+async fn verify_no_copy(
+    tx: &mut db::AnyTransaction<'_>,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    console.info("Checking empty copy transfer ledger.");
     require(
         tx.query("SELECT COUNT(*) FROM rust_copy_transfers")
             .scalar::<i64>()
@@ -184,6 +218,7 @@ async fn verify_no_copy(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> 
             == Some(0),
         "Copy ledger is not empty",
     )?;
+    console.info("Checking canonical and private restore advisory locks are idle.");
     for host in [
         format!("{CLUSTER}.eu-central-1.public.db.laravel.cloud"),
         format!("{CLUSTER}.eu-central-1.db.laravel.cloud"),

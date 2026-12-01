@@ -502,22 +502,27 @@ class NativeFixtureReopenTests(unittest.TestCase):
             copy.query(connection, "UPDATE rust_copy_preview_state SET ready=FALSE")
             baseline = copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id")
 
-            def rejected(overrides=None):
+            def rejected(overrides=None, reason=None):
                 result = command("fixtures:reopen-preview", overrides=overrides)
                 self.assertNotEqual(result.returncode, 0)
+                output = result.stdout.decode() + result.stderr.decode()
+                if reason:
+                    self.assertIn(reason, output)
+                for private_value in ("real@example.invalid", "unknown_private_state", "sensitive_provenance"):
+                    self.assertNotIn(private_value, output)
                 self.assertEqual(copy.query(connection, "SELECT ready FROM rust_copy_preview_state"), ((0,),))
                 self.assertEqual(copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id"), baseline)
 
             rejected({"APP_URL": "https://freek.dev"})
             rejected({"BLOG_READONLY_COPY": "false"})
             rejected({"DATABASE_URL": environment["DATABASE_URL"].replace(name, "freek_migration_test_wrong_target")})
-            for change, undo in [
-                ("INSERT INTO rust_copy_transfers VALUES ('partial-fixture-transfer')", "DELETE FROM rust_copy_transfers"),
-                ("INSERT INTO users (id,name,email,password) VALUES (1,'Not a fixture','real@example.invalid','private')", "DELETE FROM users"),
-                ("UPDATE posts SET html='<p>Real or ambiguous content</p>' WHERE id=1", None),
-                ("DELETE FROM migrations WHERE migration='2026_12_01_000008_upgrade_native_search'", None),
-                ("CREATE TABLE unknown_private_state (id INT PRIMARY KEY)", "DROP TABLE unknown_private_state"),
-                ("CREATE TRIGGER fixture_probe BEFORE UPDATE ON posts FOR EACH ROW SET @fixture_probe=1", "DROP TRIGGER fixture_probe"),
+            for change, undo, reason in [
+                ("INSERT INTO rust_copy_transfers VALUES ('partial-fixture-transfer')", "DELETE FROM rust_copy_transfers", "Copy ledger is not empty"),
+                ("INSERT INTO users (id,name,email,password) VALUES (1,'Not a fixture','real@example.invalid','private')", "DELETE FROM users", "Required-empty fixture table rejected: users"),
+                ("UPDATE posts SET html='<p>Real or ambiguous content</p>' WHERE id=1", None, "Synthetic post provenance differs"),
+                ("DELETE FROM migrations WHERE migration='2026_12_01_000008_upgrade_native_search'", None, "Migration inventory differs"),
+                ("CREATE TABLE unknown_private_state (id INT PRIMARY KEY)", "DROP TABLE unknown_private_state", "unrecognized table count 1"),
+                ("CREATE TRIGGER fixture_probe BEFORE UPDATE ON posts FOR EACH ROW SET @fixture_probe=1", "DROP TRIGGER fixture_probe", "Unexpected executable or nontransactional schema state"),
             ]:
                 with self.subTest(rejected_change=change.split()[0]):
                     saved = copy.query(connection, "SELECT migration,batch FROM migrations WHERE migration='2026_12_01_000008_upgrade_native_search'")
@@ -527,7 +532,7 @@ class NativeFixtureReopenTests(unittest.TestCase):
                     current = baseline
                     if change.startswith("UPDATE posts"):
                         baseline = copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id")
-                    rejected()
+                    rejected(reason=reason)
                     baseline = current
                     if undo:
                         copy.query(actor, undo)
@@ -535,6 +540,11 @@ class NativeFixtureReopenTests(unittest.TestCase):
                         copy.query(connection, "UPDATE posts SET html=%s WHERE id=1", (baseline[0][4],))
                     else:
                         copy.query(connection, "INSERT INTO migrations (migration,batch) VALUES (%s,%s)", saved[0])
+            copy.query(connection, "ALTER TABLE migrations CHANGE migration sensitive_provenance VARCHAR(255) NOT NULL")
+            try:
+                rejected(reason="Database/configuration operation failed at the last reported check")
+            finally:
+                copy.query(connection, "ALTER TABLE migrations CHANGE sensitive_provenance migration VARCHAR(255) NOT NULL")
             for host in [cloud.TARGET_HOST, cloud.TARGET_CLUSTER + ".eu-central-1.db.laravel.cloud"]:
                 lock = "freek-copy:" + hashlib.sha256(f"{host}:3306/{name}".encode()).hexdigest()[:40]
                 self.assertEqual(copy.query(connection, "SELECT GET_LOCK(%s,0)", (lock,)), ((1,),))
