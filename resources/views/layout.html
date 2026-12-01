@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Freek Van der Herten's blog on Laravel, PHP and AI{% endblock %}</title>
-  {% if canonical|default('') %}<link rel="canonical" href="{{ canonical }}">{% endif %}
+  {% if canonical|default(page_canonical)|default('') %}<link rel="canonical" href="{{ canonical|default(page_canonical) }}">{% endif %}
   {% block seo %}{% endblock %}
   <link rel="icon" href="/favicon.ico">
   {{ vite('resources/css/app.css', 'resources/js/app.js') }}

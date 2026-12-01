@@ -73,6 +73,12 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 allow_private_networks: env
                     .get("SITE_SEARCH_ALLOW_PRIVATE_NETWORKS")
                     .unwrap_or(false),
+                use_php_index: env.get("SITE_SEARCH_USE_PHP_INDEX").unwrap_or(false),
+            });
+            config.set(redirects::LegacyAssets {
+                origin: env
+                    .get::<String>("OBJECT_STORAGE_URL")
+                    .filter(|value| !value.is_empty()),
             });
             config.set(spatie_site_search::Config {
                 register_crawl_command: false,
@@ -184,6 +190,7 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
             if config.section::<copy_preview::CopyPreview>().enabled {
                 middleware.append(copy_preview::ReadOnlyCopy);
             }
+            middleware.append(config.section::<redirects::LegacyAssets>().clone());
             middleware.append(redirects::LegacyRedirects);
             middleware.append(pages::PublicPresentation);
             middleware.web(|web| {

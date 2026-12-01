@@ -62,6 +62,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     .unwrap();
     let web_database_url = url.clone();
     let copy_database_url = url.clone();
+    let php_database_url = url.clone();
     let endpoint = mailcoach.uri();
     let app = freek_dev::application()
         .unwrap()
@@ -1103,4 +1104,52 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
                 < html.find("needle needle needle needle").unwrap()
         );
     }
+    // Production retains PHP's active index and has no native search tables.
+    app.scope(async || {
+        let connection = laravel::db::default_connection()?;
+        connection.query("DROP TABLE site_search_fulltext, site_search_metadata, site_search_terms, site_search_pages").statement().await?;
+        connection.query("ALTER TABLE site_search_documents ADD FULLTEXT(entry,page_title,h1,description,url)").statement().await?;
+        connection.query("INSERT INTO site_search_configs (name,crawl_url,index_base_name,index_name) VALUES ('freek','https://freek.dev','freek','active-php-index')").insert().await?;
+        for (index, url, entry) in [
+            ("active-php-index", "https://freek.dev/9001-ranking-9001", "needle ".repeat(50)),
+            ("active-php-index", "https://freek.dev/9001-old-slug", "needle ".repeat(20)),
+            ("active-php-index", "https://freek.dev/9002-ranking-9002", "needle".into()),
+            ("inactive-index", "https://freek.dev/1-mysql-fixture", "needle ".repeat(100)),
+        ] {
+            laravel::db::query!("INSERT INTO site_search_documents (document_id,index_name,url,entry,page_title,h1,description) VALUES ({url},{index},{url},{entry},'','','')").insert().await?;
+        }
+        Ok::<_, laravel::Error>(())
+    }).await.unwrap();
+    let php = freek_dev::application()
+        .unwrap()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("SITE_SEARCH_USE_PHP_INDEX", "true")
+        .with_config(move |config, _| {
+            config.app.url = "http://localhost".into();
+            config.session.driver = laravel::config::session::Driver::Memory;
+            config.cache.default = "memory".into();
+            config.database.default = "test".into();
+            config
+                .database
+                .add_connection("test", ConnectionConfig::new(&php_database_url));
+        })
+        .create();
+    for query in ["needle", "need", "%2Bneedle%20%22%27"] {
+        let response = php.get(format!("/search?query={query}")).await;
+        response
+            .assert_ok()
+            .assert_see("Body frequency fixture")
+            .assert_see("needle needle needle needle")
+            .assert_dont_see("Copy fresh title two");
+        let html = response.text();
+        assert_eq!(html.matches("Body frequency fixture").count(), 1);
+        assert!(
+            html.find("Body frequency fixture").unwrap()
+                < html.find("needle needle needle needle").unwrap()
+        );
+    }
+    php.get("/search?query=%22%27%2B")
+        .await
+        .assert_ok()
+        .assert_dont_see("Body frequency fixture");
 }

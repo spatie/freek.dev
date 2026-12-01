@@ -14,6 +14,16 @@ impl Middleware for PublicPresentation {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
         if request.path() != "/up" && !request.path().starts_with("/feed") {
             laravel::view::share("path", request.path());
+            if request.path() == "/" || request.path().starts_with("/newsletter") {
+                laravel::view::share(
+                    "page_canonical",
+                    format!(
+                        "{}{}",
+                        laravel::config().app.url.trim_end_matches('/'),
+                        request.path()
+                    ),
+                );
+            }
             let today = laravel::time::Timestamp::now()
                 .to_zoned_datetime(laravel::time::tz::TimeZone::get("Europe/Brussels")?)
                 .date();

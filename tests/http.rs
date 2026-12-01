@@ -864,6 +864,18 @@ async fn newsletter_landing_uses_latest_campaign_and_retains_confirmation_urls()
     ] {
         app.get(path).await.assert_ok().assert_see(title);
     }
+    for path in [
+        "/",
+        "/newsletter",
+        "/newsletter/archive",
+        "/newsletter/archive/edition-1",
+    ] {
+        let response = app.get(format!("{path}?utm_source=tracking")).await;
+        response.assert_ok().assert_see_html(&format!(
+            "rel=\"canonical\" href=\"http://localhost{path}\""
+        ));
+        assert_eq!(response.text().matches("rel=\"canonical\"").count(), 1);
+    }
 }
 
 #[tokio::test]
@@ -2645,4 +2657,45 @@ async fn preview_email_assets_are_allowed_only_on_newsletter_content_pages() {
                 .assert_dont_see_html("<script>window.parent.compromised");
         }
     }
+}
+
+#[tokio::test]
+async fn legacy_assets_redirect_images_but_serve_fonts_same_origin() {
+    let bucket = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/fonts/884760/example.css"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_raw(
+            "@font-face{font-family:Whitney;src:url(data:font/woff2;base64,fixture)}",
+            "text/css",
+        ))
+        .expect(1)
+        .mount(&bucket)
+        .await;
+    let app = freek_dev::application()
+        .unwrap()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("OBJECT_STORAGE_URL", bucket.uri())
+        .create();
+    for segment in ["avatars", "uploads", "admin-uploads", "storage"] {
+        app.get(format!("/{segment}/portrait%20photo.jpg?version=1"))
+            .await
+            .assert_status(301)
+            .assert_header(
+                "location",
+                &format!("{}/{segment}/portrait%20photo.jpg?version=1", bucket.uri()),
+            );
+    }
+    app.get("/fonts/884760/example.css")
+        .await
+        .assert_ok()
+        .assert_header("content-type", "text/css")
+        .assert_header("cache-control", "public, max-age=2592000")
+        .assert_see("font-family:Whitney");
+    app.get("/fonts/missing.css").await.assert_status(404);
+    app.get("/fonts/%252e%252e/private")
+        .await
+        .assert_status(404);
+    app.post("/fonts/884760/example.css")
+        .await
+        .assert_status(405);
 }
