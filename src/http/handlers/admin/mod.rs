@@ -4,7 +4,6 @@ mod resources;
 use std::collections::BTreeMap;
 
 use laravel::db::{self, AnyRow, Values, col};
-use laravel::http::Next;
 use laravel::prelude::*;
 use laravel::time::civil::{Date, DateTime};
 use laravel::view::View;
@@ -13,24 +12,13 @@ use serde_json::{Value, json};
 use spatie_tags::{Tag, Taggable, Tags};
 
 use crate::{
-    content,
+    http::middleware::admin::authorize,
     models::{Post, User},
+    services::content,
 };
 use resources::{RESOURCES, Resource, resource};
 
 type Form = BTreeMap<String, Option<String>>;
-
-#[laravel::http::middleware]
-pub async fn authorize(request: Request, next: Next) -> laravel::Result<Response> {
-    let Some(user) = request.user::<User>().await? else {
-        return Ok(Redirect::to("/login").into_response());
-    };
-    laravel::abort_unless(user.email == "freek@spatie.be", 403)?;
-    Ok(next
-        .run(request)
-        .await
-        .with_header("cache-control", "private, no-store"))
-}
 
 pub fn routes(route: &mut Router) {
     route.middleware(authorize).group(|route| {
@@ -370,7 +358,7 @@ fn valid_tweet_url(value: &str) -> bool {
 }
 
 async fn save(resource: Resource, id: Option<i64>, request: Request) -> laravel::Result<Response> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     let input: Form = request.parse()?;
     let mut errors = BTreeMap::new();
     let mut values = Values::new();
@@ -521,7 +509,7 @@ async fn save(resource: Resource, id: Option<i64>, request: Request) -> laravel:
         if text(&input, "intent") == "schedule" {
             values = values.set(
                 "publish_date",
-                crate::community::next_free_publish_date().await?,
+                crate::http::handlers::community::next_free_publish_date().await?,
             );
         }
         if id.is_none() {
@@ -588,7 +576,7 @@ async fn save(resource: Resource, id: Option<i64>, request: Request) -> laravel:
             Taggable::new("App\\Models\\Post", id)
                 .sync_names(&Tags::new("en")?, &names, None)
                 .await?;
-            crate::publication::post_saved(id).await?;
+            crate::services::publication::post_saved(id).await?;
         }
         Ok(id)
     })
@@ -605,14 +593,14 @@ async fn invalidate() -> laravel::Result<()> {
     spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
         .clear()
         .await?;
-    crate::edge_cache::PurgeEdgeCache.dispatch().await?;
+    crate::jobs::edge_cache::PurgeEdgeCache.dispatch().await?;
     Ok(())
 }
 
 pub async fn action(
     Params((slug, id, action)): Params<(String, i64, String)>,
 ) -> laravel::Result<Redirect> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     let resource = resource(&slug)?;
     record(resource, id).await?;
     match (resource.slug, action.as_str()) {
@@ -630,26 +618,26 @@ pub async fn action(
                     .publish_date
                     .is_none()
                 {
-                    let date = crate::community::next_free_publish_date().await?;
+                    let date = crate::http::handlers::community::next_free_publish_date().await?;
                     Post::query()
                         .filter(Post::id.eq(id))
                         .update()
                         .publish_date(date)
                         .await?;
-                    crate::publication::post_saved(id).await?;
+                    crate::services::publication::post_saved(id).await?;
                 }
                 Ok(())
             })
             .await?;
         }
         ("links", "approve") => {
-            crate::community::approve_link(id).await?;
+            crate::http::handlers::community::approve_link(id).await?;
         }
         ("links", "reject") => {
-            crate::community::reject_link(id).await?;
+            crate::http::handlers::community::reject_link(id).await?;
         }
         ("links", "approve-and-create-post") => {
-            crate::community::approve_link_and_create_post(id).await?;
+            crate::http::handlers::community::approve_link_and_create_post(id).await?;
         }
         _ => return Err(laravel::abort(404)),
     }
@@ -690,7 +678,7 @@ pub async fn bulk_delete(
     Params(slug): Params<String>,
     request: Request,
 ) -> laravel::Result<Redirect> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     let resource = resource(&slug)?;
     let selection: Selection = request.parse()?;
     laravel::abort_unless(selection.ids.len() <= 100, 422)?;
@@ -735,10 +723,10 @@ pub async fn newsletter() -> View {
 }
 
 pub async fn generate_newsletter() -> laravel::Result<Response> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     let result = async {
         let client = laravel::container::resolve::<spatie_mailcoach_sdk::Mailcoach>().await?;
-        crate::newsletter_draft::create_campaign(&client).await
+        crate::services::newsletter_draft::create_campaign(&client).await
     }
     .await;
     match result {
@@ -773,7 +761,7 @@ struct Attachment {
 }
 
 pub async fn upload(request: Request) -> laravel::Result<Json<Value>> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     let attachment = request.validate::<Attachment>().await?;
     let config = laravel::config();
     let disk = if config.filesystems.default == "local" {
@@ -789,7 +777,7 @@ pub async fn upload(request: Request) -> laravel::Result<Json<Value>> {
 }
 
 pub async fn load_tweet(request: Request) -> laravel::Result<Json<Value>> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     let input: Form = request.parse()?;
     let url = text(&input, "shared_tweet_url");
     if !valid_tweet_url(url) {

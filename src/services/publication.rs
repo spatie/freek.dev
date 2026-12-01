@@ -1,15 +1,14 @@
 use laravel::{
-    console::Console,
     db::{self, values},
     prelude::OrAbort,
     time::ToSpan,
 };
 
-use crate::{content, edge_cache::PurgeEdgeCache, models::Post};
+use crate::{jobs::edge_cache::PurgeEdgeCache, models::Post, services::content};
 
 /// Application saves call this after persisting attributes and tags. Imports deliberately do not.
 pub async fn post_saved(id: i64) -> laravel::Result<()> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     db::transaction(async move |_| {
         let post = Post::query().find(id).await?.or_abort(404)?;
         render_post(&post).await?;
@@ -29,8 +28,8 @@ pub async fn post_saved(id: i64) -> laravel::Result<()> {
             publish_record(id).await?;
         } else {
             db::after_commit(async move || {
-                if crate::post_images::enabled() {
-                    crate::post_images::GeneratePostImage { id }
+                if crate::services::post_images::enabled() {
+                    crate::jobs::post_images::GeneratePostImage { id }
                         .dispatch()
                         .await?;
                 } else {
@@ -47,7 +46,7 @@ pub async fn post_saved(id: i64) -> laravel::Result<()> {
 
 /// Publish immediately, replacing any absent or future date with Brussels wall time.
 pub async fn publish_post(id: i64) -> laravel::Result<()> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     db::transaction(async move |_| {
         db::table("posts")
             .filter(db::col("id").eq(id))
@@ -68,31 +67,33 @@ async fn publish_record(id: i64) -> laravel::Result<()> {
         .await?;
     db::after_commit(async move || {
         invalidate().await?;
-        if crate::post_images::enabled() {
-            crate::post_images::GeneratePostImage { id }
+        if crate::services::post_images::enabled() {
+            crate::jobs::post_images::GeneratePostImage { id }
                 .dispatch()
                 .await?;
         }
-        if crate::social::enabled() {
-            crate::social::TweetPost { id }
+        if crate::jobs::social::enabled() {
+            crate::jobs::social::TweetPost { id }
                 .dispatch()
                 .delay(20.seconds())
                 .await?;
-            crate::social::TootPost { id }
+            crate::jobs::social::TootPost { id }
                 .dispatch()
                 .delay(20.seconds())
                 .await?;
         }
         if laravel::config()
-            .section::<crate::tagging::TaggingConfig>()
+            .section::<crate::config::services::TaggingConfig>()
             .enabled
-            && crate::topics::for_posts(&[id])
+            && crate::http::handlers::topics::for_posts(&[id])
                 .await?
                 .remove(&id)
                 .unwrap_or_default()
                 .is_empty()
         {
-            crate::tagging::GeneratePostTags { id }.dispatch().await?;
+            crate::jobs::tagging::GeneratePostTags { id }
+                .dispatch()
+                .await?;
         }
         Ok(())
     })
@@ -152,41 +153,4 @@ fn series_title(title: &str) -> String {
         "Part{}",
         title.split_once("part").map_or(title, |(_, after)| after)
     )
-}
-
-#[laravel::console::command("blog:publish-scheduled-posts")]
-pub async fn publish_scheduled(console: &mut Console) -> laravel::Result<()> {
-    crate::copy_preview::require_writable()?;
-    let mut count = 0;
-    for candidate in Post::query()
-        .filter(Post::published.eq(false))
-        .filter(Post::publish_date.is_not_null())
-        .order_by(Post::id.asc())
-        .get()
-        .await?
-    {
-        let published = db::transaction(async move |_| {
-            let Some(post) = Post::query()
-                .filter(Post::id.eq(candidate.id))
-                .lock_for_update()
-                .first()
-                .await?
-            else {
-                return Ok(false);
-            };
-            if post.published
-                || post
-                    .publication_time()?
-                    .is_none_or(|date| date.timestamp() > laravel::now().timestamp())
-            {
-                return Ok(false);
-            }
-            publish_post(post.id).await?;
-            Ok(true)
-        })
-        .await?;
-        count += usize::from(published);
-    }
-    console.info(format!("Published {count} scheduled posts"));
-    Ok(())
 }

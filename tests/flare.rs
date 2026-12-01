@@ -17,9 +17,8 @@ async fn framework_failures_and_panics_report_once_without_request_data() {
             .environment("testing")
             .traces_sample_rate(0.0),
     );
-    let app = freek_dev::application()
+    let app = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_routing(|routing, _| {
             // Feed paths bypass the unrelated advertisement/testimonial database lookups.
             routing.routes(|router| {

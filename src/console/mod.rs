@@ -1,9 +1,15 @@
-use laravel::{
-    console::Console, event::Event, foundation::ApplicationBuilder, schedule::TaskResult,
-};
+pub mod clear_response_cache;
+pub mod crawl_site_search;
+pub mod generate_newsletter;
+pub mod preheat_og_images;
+pub mod publish_scheduled_posts;
+pub mod refresh_popular_posts;
+pub mod sync_newsletter_campaigns;
+
+use laravel::{event::Event, foundation::ApplicationBuilder, schedule::TaskResult};
 use spatie_schedule_monitor::{MonitoredTask, ScheduleMonitor};
 
-use crate::{edge_cache::PurgeEdgeCache, popular::FetchPopularPosts};
+use crate::jobs::{edge_cache::PurgeEdgeCache, fetch_popular_posts::FetchPopularPosts};
 
 pub fn install(builder: ApplicationBuilder) -> laravel::Result<ApplicationBuilder> {
     let crawl = MonitoredTask::new("site-search:crawl", "0 2 * * 1")?
@@ -49,7 +55,10 @@ pub fn install(builder: ApplicationBuilder) -> laravel::Result<ApplicationBuilde
             }
         })
         .with_schedule(move |schedule, config| {
-            if config.section::<crate::copy_preview::CopyPreview>().enabled {
+            if config
+                .section::<crate::preview::copy_preview::CopyPreview>()
+                .enabled
+            {
                 return;
             }
             // Register zoned gates before tasks that might block predicate evaluation.
@@ -73,14 +82,5 @@ pub fn install(builder: ApplicationBuilder) -> laravel::Result<ApplicationBuilde
 
 async fn purge_after_clear(_: Event<TaskResult>) -> laravel::Result<()> {
     PurgeEdgeCache.dispatch().await?;
-    Ok(())
-}
-
-#[laravel::console::command("responsecache:clear")]
-pub async fn clear(console: &mut Console) -> laravel::Result<()> {
-    spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
-        .clear()
-        .await?;
-    console.info("Cleared blog response cache");
     Ok(())
 }

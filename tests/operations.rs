@@ -12,9 +12,8 @@ use wiremock::{
 };
 
 async fn publication_app(providers: bool, copy: bool) -> Application {
-    let app = freek_dev::application()
+    let app = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("BLOG_READONLY_COPY", if copy { "true" } else { "false" })
         .with_env(
             "BLOG_SOCIAL_ENABLED",
@@ -37,8 +36,10 @@ async fn publication_app(providers: bool, copy: bool) -> Application {
             connection.max_connections = 1;
             config.database.default = "test".into();
             config.database.add_connection("test", connection);
-            config.set(freek_dev::edge_cache::EdgeCacheConfig::default());
-            let mut social = config.section::<freek_dev::social::SocialConfig>().clone();
+            config.set(app::config::services::EdgeCacheConfig::default());
+            let mut social = config
+                .section::<app::config::services::SocialConfig>()
+                .clone();
             social.twitter_consumer_key = "fixture-consumer".into();
             social.twitter_consumer_secret = "fixture &consumer/secret".into();
             social.twitter_access_token = "fixture-access".into();
@@ -46,20 +47,20 @@ async fn publication_app(providers: bool, copy: bool) -> Application {
             social.mastodon_token = "fixture-mastodon".into();
             config.set(social);
             let mut tagging = config
-                .section::<freek_dev::tagging::TaggingConfig>()
+                .section::<app::config::services::TaggingConfig>()
                 .clone();
             tagging.anthropic_key = "fixture-anthropic".into();
             config.set(tagging);
             config.section_mut::<spatie_og_image::Config>().image.scale = 1;
         })
         .create();
-    app.scope(freek_dev::fixtures::schema).await.unwrap();
+    app.scope(app::preview::fixtures::schema).await.unwrap();
     app
 }
 
 #[tokio::test]
 async fn publication_replaces_missing_and_future_dates_and_invalidates_only_blog_cache() {
-    use freek_dev::{models::Post, publication::publish_post};
+    use app::{models::Post, services::publication::publish_post};
     use laravel::{
         db::{self, values},
         model::create,
@@ -125,7 +126,7 @@ async fn publication_replaces_missing_and_future_dates_and_invalidates_only_blog
 
 #[tokio::test]
 async fn scheduled_publication_observes_due_boundary_brussels_dst_and_is_repeat_safe() {
-    use freek_dev::models::Post;
+    use app::models::Post;
     use laravel::model::create;
     for (now, due, future) in [
         (
@@ -206,7 +207,7 @@ async fn scheduled_publication_observes_due_boundary_brussels_dst_and_is_repeat_
 
 #[tokio::test]
 async fn post_saved_renders_series_siblings_and_rollback_discards_side_effects() {
-    use freek_dev::{models::Post, publication::post_saved};
+    use app::{models::Post, services::publication::post_saved};
     use laravel::{db, model::create};
     let app = publication_app(false, false).await;
     app.scope(async || {
@@ -254,10 +255,10 @@ async fn post_saved_renders_series_siblings_and_rollback_discards_side_effects()
 
 #[tokio::test]
 async fn publication_social_workers_delay_deduplicate_and_keep_attribution_and_utm() {
-    use freek_dev::{
+    use app::{
+        jobs::social::{TootPost, TweetPost},
         models::Post,
-        publication::publish_post,
-        social::{TootPost, TweetPost},
+        services::publication::publish_post,
     };
     use laravel::{model::create, time::ToSpan};
     use spatie_tags::{HasTags, Tags};
@@ -408,9 +409,9 @@ async fn publication_social_workers_delay_deduplicate_and_keep_attribution_and_u
 
 #[tokio::test]
 async fn social_skips_opted_out_shared_and_legacy_tweets_and_does_not_mark_rejections_sent() {
-    use freek_dev::{
+    use app::{
+        jobs::social::{TootPost, TweetPost},
         models::Post,
-        social::{TootPost, TweetPost},
     };
     use laravel::model::create;
     use spatie_tags::{HasTags, Tags};
@@ -481,7 +482,7 @@ async fn social_skips_opted_out_shared_and_legacy_tweets_and_does_not_mark_rejec
 
 #[tokio::test]
 async fn post_tagging_normalizes_ai_tags_and_skips_existing_tags() {
-    use freek_dev::{models::Post, tagging::GeneratePostTags};
+    use app::{jobs::tagging::GeneratePostTags, models::Post};
     use laravel::model::create;
     use spatie_tags::{HasTags, Tags};
     let app = publication_app(true, false).await;
@@ -548,7 +549,7 @@ async fn post_tagging_normalizes_ai_tags_and_skips_existing_tags() {
 
 #[tokio::test]
 async fn post_images_queue_once_stream_storage_and_reuse_publication_snapshot() {
-    use freek_dev::{models::Post, publication::publish_post};
+    use app::{models::Post, services::publication::publish_post};
     use laravel::{model::create, storage};
     let app = publication_app(true, false).await;
     let disk = app.scope(async || storage::fake("public").unwrap()).await;
@@ -642,9 +643,9 @@ async fn post_images_queue_once_stream_storage_and_reuse_publication_snapshot() 
 
 #[tokio::test]
 async fn post_and_cached_image_jobs_share_limits_and_keep_draft_access_private() {
-    use freek_dev::{
+    use app::{
+        jobs::post_images::{GenerateCachedImage, GeneratePostImage},
         models::Post,
-        post_images::{GenerateCachedImage, GeneratePostImage},
     };
     use laravel::{model::create, storage, time::ToSpan};
     use spatie_tags::{HasTags, Tags};
@@ -744,7 +745,7 @@ async fn post_and_cached_image_jobs_share_limits_and_keep_draft_access_private()
 
 #[tokio::test]
 async fn image_jobs_release_provider_limits_and_surface_permanent_capture_errors() {
-    use freek_dev::{models::Post, post_images::GeneratePostImage};
+    use app::{jobs::post_images::GeneratePostImage, models::Post};
     use laravel::{model::create, storage, time::ToSpan};
     for (status, message, delay) in [
         (429, "Rate limit exceeded", Some(60)),
@@ -794,7 +795,7 @@ async fn image_jobs_release_provider_limits_and_surface_permanent_capture_errors
 
 #[tokio::test]
 async fn post_tagging_provider_failure_retries_without_writing_tags() {
-    use freek_dev::{models::Post, tagging::GeneratePostTags};
+    use app::{jobs::tagging::GeneratePostTags, models::Post};
     use laravel::model::create;
     let app = publication_app(true, false).await;
     let http = app
@@ -837,12 +838,12 @@ async fn post_tagging_provider_failure_retries_without_writing_tags() {
 
 #[tokio::test]
 async fn publication_defaults_and_copy_mode_never_contact_providers() {
-    use freek_dev::{
+    use app::{
+        jobs::post_images::GeneratePostImage,
+        jobs::social::TweetPost,
+        jobs::tagging::GeneratePostTags,
         models::Post,
-        post_images::GeneratePostImage,
-        publication::{post_saved, publish_post},
-        social::TweetPost,
-        tagging::GeneratePostTags,
+        services::publication::{post_saved, publish_post},
     };
     use laravel::model::create;
     for copy in [false, true] {
@@ -870,11 +871,11 @@ async fn publication_defaults_and_copy_mode_never_contact_providers() {
             TweetPost { id: 1 }.dispatch().await?;
             GeneratePostTags { id: 1 }.dispatch().await?;
             GeneratePostImage { id: 1 }.dispatch().await?;
-            assert!(!freek_dev::post_images::command_allowed(
+            assert!(!app::services::post_images::command_allowed(
                 &laravel::config(),
                 &["og-image:generate".into()]
             ));
-            assert!(!freek_dev::post_images::command_allowed(
+            assert!(!app::services::post_images::command_allowed(
                 &laravel::config(),
                 &["app:preheat-og-images".into()]
             ));
@@ -901,7 +902,7 @@ async fn publication_defaults_and_copy_mode_never_contact_providers() {
 
 #[tokio::test]
 async fn static_and_newsletter_cards_prepare_without_providers_and_respect_copy_mode() {
-    use freek_dev::models::NewsletterCampaign;
+    use app::models::NewsletterCampaign;
     use laravel::model::create;
     for copy in [false, true] {
         let app = publication_app(false, copy).await;
@@ -983,7 +984,7 @@ async fn static_and_newsletter_cards_prepare_without_providers_and_respect_copy_
             .assert_not_found();
         app.command("app:preheat-og-images").await.assert_failed();
         app.scope(async || {
-            assert!(!freek_dev::post_images::command_allowed(
+            assert!(!app::services::post_images::command_allowed(
                 &laravel::config(),
                 &["app:preheat-og-images".into()]
             ));
@@ -998,7 +999,7 @@ async fn static_and_newsletter_cards_prepare_without_providers_and_respect_copy_
 
 #[tokio::test]
 async fn preheat_selects_public_non_tweets_and_all_static_pages_and_continues_after_failure() {
-    use freek_dev::models::Post;
+    use app::models::Post;
     use laravel::{model::create, storage};
     use spatie_tags::{HasTags, Tags};
     for fail_first in [false, true] {
@@ -1159,9 +1160,8 @@ async fn preheat_selects_public_non_tweets_and_all_static_pages_and_continues_af
 async fn app(endpoint: String) -> (Application, Arc<Mutex<Vec<String>>>) {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let captured = reports.clone();
-    let app = freek_dev::application()
+    let app = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("MAILCOACH_EMAIL_LIST_UUID", "fixture-list")
         .with_errors(move |errors, _| {
             errors.report_all(move |error| captured.lock().unwrap().push(error.to_string()));
@@ -1177,7 +1177,7 @@ async fn app(endpoint: String) -> (Application, Arc<Mutex<Vec<String>>>) {
                 api_token: "fixture-token".into(),
                 endpoint,
             });
-            config.set(freek_dev::edge_cache::EdgeCacheConfig {
+            config.set(app::config::services::EdgeCacheConfig {
                 cloud_token: "fixture-cloud-token".into(),
                 cloud_environment: "fixture-environment".into(),
                 cloudflare_token: "fixture-edge-token".into(),
@@ -1185,7 +1185,7 @@ async fn app(endpoint: String) -> (Application, Arc<Mutex<Vec<String>>>) {
             });
         })
         .create();
-    app.scope(freek_dev::fixtures::schema).await.unwrap();
+    app.scope(app::preview::fixtures::schema).await.unwrap();
     (app, reports)
 }
 
@@ -1218,8 +1218,8 @@ async fn newsletter_sync_follows_pages_skips_drafts_and_repeats_and_workers_purg
         .assert_successful()
         .assert_error_output_contains("Imported 2 campaigns");
     app.scope(async || {
-        let campaign = freek_dev::models::NewsletterCampaign::query()
-            .filter(freek_dev::models::NewsletterCampaign::mailcoach_uuid.eq("one"))
+        let campaign = app::models::NewsletterCampaign::query()
+            .filter(app::models::NewsletterCampaign::mailcoach_uuid.eq("one"))
             .first()
             .await?
             .unwrap();
@@ -1291,7 +1291,7 @@ async fn newsletter_sync_follows_pages_skips_drafts_and_repeats_and_workers_purg
 
 #[tokio::test]
 async fn newsletter_partial_upstream_failure_preserves_imports_and_invalidates_public_cache() {
-    use freek_dev::models::Post;
+    use app::models::Post;
     use laravel::model::create;
     let server = MockServer::start().await;
     Mock::given(method("GET")).and(path("/api/campaigns")).and(|request: &wiremock::Request| request.url.query().is_none_or(str::is_empty))
@@ -1368,7 +1368,7 @@ async fn newsletter_partial_upstream_failure_preserves_imports_and_invalidates_p
 
 #[tokio::test]
 async fn newsletter_generation_creates_only_a_draft_with_source_sections_and_brussels_boundaries() {
-    use freek_dev::models::Post;
+    use app::models::Post;
     use laravel::{
         db::{self, values},
         model::create,
@@ -1634,7 +1634,7 @@ async fn newsletter_generation_keeps_carbon_leap_year_overflow_in_old_post_windo
             (3, "Carbon leap overflow", "2027-03-01T23:59:59"),
             (4, "After Carbon window", "2027-03-02T00:00:00"),
         ] {
-            create!(freek_dev::models::Post {
+            create!(app::models::Post {
                 id,
                 title,
                 slug: format!("leap-{id}"),
@@ -1687,9 +1687,8 @@ async fn mailcoach_provider_keeps_sdk_and_transport_credentials_separate_and_log
         .expect(2)
         .mount(&transport)
         .await;
-    let app = freek_dev::application()
+    let app = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("MAIL_MAILER", "log")
         .with_env("MAILCOACH_API_TOKEN", "sdk-only-fixture-token")
         .with_env("MAILCOACH_API_ENDPOINT", sdk.uri())
@@ -1707,7 +1706,7 @@ async fn mailcoach_provider_keeps_sdk_and_transport_credentials_separate_and_log
             config.mail.add_mailer("typed-app-transport", typed);
         })
         .create();
-    app.scope(freek_dev::fixtures::schema).await.unwrap();
+    app.scope(app::preview::fixtures::schema).await.unwrap();
     app.command("mailcoach-mailer:send-test --to reader@example.test")
         .await
         .assert_failed();
@@ -1730,9 +1729,8 @@ async fn mailcoach_provider_keeps_sdk_and_transport_credentials_separate_and_log
 async fn copy_mode_forces_named_mail_to_log_and_registers_no_native_schedule() {
     let transport = MockServer::start().await;
     let endpoint = transport.uri();
-    let app = freek_dev::application()
+    let app = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("BLOG_READONLY_COPY", "1")
         .with_env("SUSPICIOUS_LOGIN_GEOLOCATION", "ipinfo")
         .with_env("MAIL_MAILER", "mailcoach")
@@ -1788,9 +1786,8 @@ async fn password_reset_mail_uses_configured_mailcoach_and_worker_failure_policy
             .expect(expected_attempts)
             .mount(&server)
             .await;
-        let app = freek_dev::application()
+        let app = app::testing::configure()
             .unwrap()
-            .for_testing(env!("CARGO_MANIFEST_DIR"))
             .with_env("MAIL_MAILER", "mailcoach")
             .with_env("MAILCOACH_DOMAIN", server.uri())
             .with_env("MAILCOACH_TOKEN", "transactional-fixture-token")
@@ -1807,7 +1804,7 @@ async fn password_reset_mail_uses_configured_mailcoach_and_worker_failure_policy
             })
             .create();
         app.scope(async || {
-            freek_dev::fixtures::schema().await?;
+            app::preview::fixtures::schema().await?;
             db::table("users")
                 .insert(values! {
                     id:1_i64,name:"Fixture Reader",email:"reader@example.test",password:"unused",
@@ -1921,9 +1918,8 @@ async fn popular_posts_aggregate_url_variants_and_keep_last_good_rank_until_expi
     .unwrap();
     let errors = Arc::new(Mutex::new(Vec::new()));
     let captured = errors.clone();
-    let app = freek_dev::application()
+    let app = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_services(move |services| {
             services.instance(client.clone());
         })
@@ -1938,7 +1934,7 @@ async fn popular_posts_aggregate_url_variants_and_keep_last_good_rank_until_expi
             connection.max_connections = 1;
             config.database.default = "test".into();
             config.database.add_connection("test", connection);
-            config.set(freek_dev::edge_cache::EdgeCacheConfig::default());
+            config.set(app::config::services::EdgeCacheConfig::default());
         })
         .create();
     // Brussels is already on November 30 while UTC is still on November 29.
@@ -1949,14 +1945,14 @@ async fn popular_posts_aggregate_url_variants_and_keep_last_good_rank_until_expi
     )
     .freeze_time();
     app.scope(async || {
-        freek_dev::fixtures::schema().await?;
+        app::preview::fixtures::schema().await?;
         for (id, title) in [
             (1_i64, "Combined winner"),
             (2, "Single runner-up"),
             (3, "Private fixture"),
             (4, "Archived fixture"),
         ] {
-            create!(freek_dev::models::Post {
+            create!(app::models::Post {
                 id,
                 title,
                 slug: format!("rank-{id}"),
@@ -2006,15 +2002,19 @@ async fn popular_posts_aggregate_url_variants_and_keep_last_good_rank_until_expi
     assert_eq!(reports.load(Ordering::SeqCst), 1);
     for _ in 0..2 {
         app.travel(std::time::Duration::from_secs(3601));
-        app.scope(async || freek_dev::popular::FetchPopularPosts.dispatch().await)
-            .await
-            .unwrap();
+        app.scope(async || {
+            app::jobs::fetch_popular_posts::FetchPopularPosts
+                .dispatch()
+                .await
+        })
+        .await
+        .unwrap();
         app.command("queue:work database --stop-when-empty --max-time=10")
             .await
             .assert_successful();
         app.scope(async || {
             assert_eq!(
-                freek_dev::popular::posts(1)
+                app::services::popular::posts(1)
                     .await?
                     .iter()
                     .map(|post| post.id)
@@ -2036,7 +2036,7 @@ async fn popular_posts_aggregate_url_variants_and_keep_last_good_rank_until_expi
     );
     app.travel(std::time::Duration::from_secs(23 * 3600));
     app.scope(async || {
-        assert!(freek_dev::popular::posts(8).await?.is_empty());
+        assert!(app::services::popular::posts(8).await?.is_empty());
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -2116,7 +2116,7 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
         .assert_ok()
         .assert_dont_see("Scheduled cache fixture");
     app.scope(async || {
-        laravel::model::create!(freek_dev::models::Post {
+        laravel::model::create!(app::models::Post {
             title: "Scheduled cache fixture",
             slug: "scheduled-cache",
             published: true,
@@ -2228,9 +2228,8 @@ async fn scheduled_crawl_is_inline_on_cloud_and_queued_elsewhere() {
             .mount(&server)
             .await;
         let origin = server.uri();
-        let app = freek_dev::application()
+        let app = app::testing::configure()
             .unwrap()
-            .for_testing(env!("CARGO_MANIFEST_DIR"))
             .with_env("LARAVEL_CLOUD", if cloud { "1" } else { "0" })
             .with_env("SITE_SEARCH_ALLOW_PRIVATE_NETWORKS", "true")
             .with_config(move |config, _| {
@@ -2250,8 +2249,8 @@ async fn scheduled_crawl_is_inline_on_cloud_and_queued_elsewhere() {
             })
             .create();
         app.scope(async || {
-            freek_dev::fixtures::schema().await?;
-            laravel::model::create!(freek_dev::models::Post {
+            app::preview::fixtures::schema().await?;
+            laravel::model::create!(app::models::Post {
                 title: "Crawl fixture",
                 slug: "crawl-fixture",
                 preview_secret: "crawl-fixture-preview",

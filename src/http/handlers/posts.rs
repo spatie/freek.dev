@@ -7,9 +7,9 @@ use laravel::view::{data, view};
 use serde::Serialize;
 
 use crate::{
-    content,
+    http::handlers::topics::{self, Topic},
     models::{Post, User},
-    topics::{self, Topic},
+    services::content,
 };
 
 #[laravel::query]
@@ -220,7 +220,7 @@ pub async fn index(Query(query): Query<Listing>, request: Request) -> laravel::R
         Vec::new()
     };
     let popular_posts: Vec<_> = if request.path() == "/" && page == 1 {
-        crate::popular::posts(8)
+        crate::services::popular::posts(8)
             .await?
             .into_iter()
             .map(|post| serde_json::json!({"title":post.title,"path":post.path()}))
@@ -269,7 +269,7 @@ pub async fn uses() -> laravel::Result<Response> {
 }
 
 async fn render(post: Post) -> laravel::Result<Response> {
-    if crate::copy_preview::enabled() && !post.published {
+    if crate::preview::copy_preview::enabled() && !post.published {
         return Ok(StatusCode::NOT_FOUND.into_response());
     }
     let related_ids: Vec<_> = post
@@ -294,7 +294,7 @@ async fn render(post: Post) -> laravel::Result<Response> {
         related
     };
     keep_reading.extend(
-        crate::popular::posts(5)
+        crate::services::popular::posts(5)
             .await?
             .into_iter()
             .filter(|popular| popular.id != post.id && !related_ids.contains(&popular.id)),
@@ -346,10 +346,10 @@ async fn render(post: Post) -> laravel::Result<Response> {
         .await?
         .remove(&post.id)
         .unwrap_or_default();
-    let og_template = if crate::copy_preview::enabled() {
+    let og_template = if crate::preview::copy_preview::enabled() {
         String::new()
     } else {
-        crate::post_images::template(&post, &tags)?
+        crate::services::post_images::template(&post, &tags)?
     };
     let submitter = if let Some(id) = post.submitted_by_user_id {
         User::query().find(id).await?.map(|user| Submitter {

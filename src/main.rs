@@ -5,19 +5,19 @@ fn main() -> std::process::ExitCode {
             .censor_client_ips(true)
             .traces_sample_rate(0.0),
     );
-    match freek_dev::application() {
+    match app::configure() {
         Ok(builder) => match builder.try_create() {
             Ok(application) => {
                 let arguments: Vec<_> = std::env::args().skip(1).collect();
-                if !freek_dev::copy_preview::command_allowed(application.config(), &arguments) {
+                if !app::preview::copy_preview::command_allowed(application.config(), &arguments) {
                     eprintln!("Command disabled in the read-only database copy");
                     return std::process::ExitCode::FAILURE;
                 }
-                if !freek_dev::post_images::command_allowed(application.config(), &arguments) {
+                if !app::services::post_images::command_allowed(application.config(), &arguments) {
                     eprintln!("OG commands require explicit capture opt-in");
                     return std::process::ExitCode::FAILURE;
                 }
-                if freek_dev::copy_preview::validate(application.config()).is_err() {
+                if app::preview::copy_preview::validate(application.config()).is_err() {
                     eprintln!("Unsafe read-only copy configuration");
                     return std::process::ExitCode::FAILURE;
                 }

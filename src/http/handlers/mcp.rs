@@ -1,124 +1,19 @@
+use crate::services::mcp as mcp_tools;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use laravel::db::{self, col, values};
-use laravel::http::{HeaderMap, IntoResponse, Json, Next, Request, Response};
-use laravel::routing::Router;
-use laravel::time::civil::DateTime;
+use laravel::http::{HeaderMap, IntoResponse, Json, Response};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-
-use crate::{mcp_tools, models::User};
 
 const VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
 const LEGACY_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
-pub fn routes(route: &mut Router) {
-    route.get("/mcp/posts", unsupported).middleware(origin);
-    route.delete("/mcp/posts", unsupported).middleware(origin);
-    route
-        .post("/mcp/posts", handle)
-        .middleware(origin)
-        .middleware(authorize);
-}
-
-async fn unsupported() -> Response {
+pub(crate) async fn unsupported() -> Response {
     Response::new("")
         .with_status(405)
         .with_header("allow", "POST")
 }
 
-#[laravel::http::middleware]
-async fn origin(request: Request, next: Next) -> laravel::Result<Response> {
-    if let Some(origin) = request.header("origin") {
-        let allowed = url::Url::parse(origin).ok().is_some_and(|origin| {
-            matches!(origin.scheme(), "http" | "https")
-                && (matches!(origin.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
-                    || url::Url::parse(&laravel::config().app.url)
-                        .is_ok_and(|app| app.origin() == origin.origin()))
-        });
-        if !allowed {
-            return Ok(rpc_error(
-                Value::Null,
-                -32600,
-                "Forbidden: The request origin is not allowed.",
-            )
-            .with_status(403));
-        }
-    }
-    Ok(next
-        .run(request)
-        .await
-        .with_header("cache-control", "private, no-store"))
-}
-
-#[laravel::http::middleware]
-async fn authorize(request: Request, next: Next) -> laravel::Result<Response> {
-    // These are PHP Sanctum's existing hashes, not a new token store or OAuth registration.
-    if crate::copy_preview::enabled() {
-        return Ok(Json(json!({"message":"Forbidden"}))
-            .into_response()
-            .with_status(403));
-    }
-    let Some(bearer) = request.bearer_token().filter(|value| !value.is_empty()) else {
-        return Ok(unauthorized());
-    };
-    let (id, secret) = match bearer.split_once('|') {
-        Some((id, secret)) => match id.parse::<i64>() {
-            Ok(id) if id > 0 => (Some(id), secret),
-            _ => return Ok(unauthorized()),
-        },
-        None => (None, bearer),
-    };
-    let mut query = db::table("personal_access_tokens")
-        .filter(col("token").eq(hex::encode(Sha256::digest(secret))))
-        .filter(col("tokenable_type").eq("App\\Models\\User"));
-    if let Some(id) = id {
-        query = query.filter(col("id").eq(id));
-    }
-    let Some(token) = query.into_query().select().await?.into_iter().next() else {
-        return Ok(unauthorized());
-    };
-    if token
-        .try_get::<Option<DateTime>>("expires_at")?
-        .map(mcp_tools::stored_timestamp)
-        .transpose()?
-        .is_some_and(|expires| expires <= laravel::now().timestamp())
-    {
-        return Ok(unauthorized());
-    }
-    let Some(user) = User::query()
-        .find(token.try_get::<i64>("tokenable_id")?)
-        .await?
-    else {
-        return Ok(unauthorized());
-    };
-    db::table("personal_access_tokens")
-        .filter(col("id").eq(token.try_get::<i64>("id")?))
-        .update(values! {last_used_at: laravel::now().in_tz("Europe/Brussels")?.datetime()})
-        .await?;
-    if !user.admin {
-        return Ok(Json(json!({"message":"Forbidden"}))
-            .into_response()
-            .with_status(403));
-    }
-    laravel::http::middleware::Throttle::per_minute(60)
-        .bucket("mcp-posts")
-        .by(format!("user:{}", user.id))
-        .handle(request, next)
-        .await
-}
-
-fn unauthorized() -> Response {
-    Json(json!({"message":"Unauthenticated."}))
-        .into_response()
-        .with_status(401)
-        .with_header(
-            "www-authenticate",
-            "Bearer realm=\"mcp\", error=\"invalid_token\"",
-        )
-}
-
-async fn handle(headers: HeaderMap, body: String) -> laravel::Result<Response> {
+pub(crate) async fn handle(headers: HeaderMap, body: String) -> laravel::Result<Response> {
     let Ok(message) = serde_json::from_str::<Value>(&body) else {
         return Ok(rpc_error(
             Value::Null,
@@ -282,7 +177,7 @@ async fn handle(headers: HeaderMap, body: String) -> laravel::Result<Response> {
     Ok(Json(json!({"jsonrpc":"2.0","id":id,"result":result})).into_response())
 }
 
-fn rpc_error(id: Value, code: i32, message: &str) -> Response {
+pub(crate) fn rpc_error(id: Value, code: i32, message: &str) -> Response {
     Json(json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}}))
         .into_response()
         .with_status(if code == -32601 { 404 } else { 400 })

@@ -21,12 +21,12 @@ pub async fn call(name: &str, input: &Value, schema: &Value) -> laravel::Result<
         "create-post" => save_post(input, None).await,
         "update-post" => save_post(input, Some(integer(input, "id"))).await,
         "delete-post" => {
-            crate::copy_preview::require_writable()?;
+            crate::preview::copy_preview::require_writable()?;
             let id = post(integer(input, "id")).await?.id;
             db::transaction(async |_| {
                 Taggable::new("App\\Models\\Post", id).detach_all().await?;
                 db::table("posts").filter(col("id").eq(id)).delete().await?;
-                db::after_commit(async || crate::publication::invalidate().await).await?;
+                db::after_commit(async || crate::services::publication::invalidate().await).await?;
                 Ok(())
             })
             .await?;
@@ -262,7 +262,7 @@ async fn post_resource(post: &Post) -> laravel::Result<Value> {
 }
 
 async fn save_post(input: &Value, id: Option<i64>) -> laravel::Result<Value> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     http_url(input, "external_url")?;
     let previous = if let Some(id) = id {
         Some(post(id).await?)
@@ -412,7 +412,7 @@ async fn save_post(input: &Value, id: Option<i64>) -> laravel::Result<Value> {
                 .sync_names(&Tags::new("en")?, &names, None)
                 .await?;
         }
-        crate::publication::post_saved(id).await?;
+        crate::services::publication::post_saved(id).await?;
         Ok(id)
     })
     .await?;
@@ -527,7 +527,7 @@ async fn list_feeds(input: &Value) -> laravel::Result<Value> {
 }
 
 async fn save_feed(input: &Value) -> laravel::Result<Value> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     http_url(input, "url")?;
     let previous = if input.get("id").is_some() {
         Some(feed(integer(input, "id")).await?)
@@ -620,7 +620,7 @@ async fn list_items(input: &Value) -> laravel::Result<Value> {
 }
 
 async fn record_check(input: &Value) -> laravel::Result<Value> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     if input.get("error").is_some() == input.get("items").is_some() {
         return Err(invalid("items", "Send either items or error, not both."));
     }

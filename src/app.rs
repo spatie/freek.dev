@@ -2,10 +2,18 @@ use laravel::{Application, foundation::ApplicationBuilder};
 use tracing_subscriber::Layer;
 
 #[cfg(feature = "fixtures")]
-use crate::{copy_index, fixture_index, fixture_reopen, fixtures};
+use crate::preview::{copy_index, fixture_index, fixture_reopen, fixtures};
 use crate::{
-    copy_preview, health_endpoint, models, newsletter, newsletter_draft, pages, popular,
-    post_images, publication, redirects, schedules, search,
+    config::services::AnalyticsConfig,
+    console,
+    http::{
+        handlers::health_endpoint,
+        middleware::{public_presentation::PublicPresentation, redirects},
+    },
+    models,
+    preview::copy_preview,
+    routes,
+    services::{popular, post_images},
 };
 
 #[cfg_attr(
@@ -15,7 +23,7 @@ use crate::{
         reason = "Disposable fixtures reuse the registered migration files"
     )
 )]
-pub fn application() -> laravel::Result<ApplicationBuilder> {
+pub fn configure() -> laravel::Result<ApplicationBuilder> {
     let og_defaults = spatie_og_image::Config::new("http://localhost")?;
     let disabled_capture =
         spatie_og_image::CloudflareCapture::at_endpoint("http://127.0.0.1:9/disabled", "disabled")?;
@@ -50,7 +58,7 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
         .with_services(|services| {
             services.singleton(|app| async move { post_images::service(app.config()) });
             services.singleton(|app| async move {
-                popular::client(app.config().section::<popular::AnalyticsConfig>())
+                popular::client(app.config().section::<AnalyticsConfig>())
             });
         })
         .with_middleware(|middleware, config| {
@@ -59,7 +67,7 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
             }
             middleware.append(config.section::<redirects::LegacyAssets>().clone());
             middleware.append(redirects::LegacyRedirects);
-            middleware.append(pages::PublicPresentation);
+            middleware.append(PublicPresentation);
             middleware.web(|web| {
                 web.append(spatie_suspicious_login::DeviceCookie);
             });
@@ -75,13 +83,13 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 commands.add::<copy_index::run>();
                 commands.add::<fixtures::flare_test>();
             }
-            commands.add::<search::Crawl>();
-            commands.add::<newsletter::sync_campaigns>();
-            commands.add::<newsletter_draft::generate>();
-            commands.add::<popular::refresh_command>();
-            commands.add::<schedules::clear>();
-            commands.add::<publication::publish_scheduled>();
-            commands.add::<post_images::preheat>();
+            commands.add::<console::crawl_site_search::Crawl>();
+            commands.add::<console::sync_newsletter_campaigns::sync_campaigns>();
+            commands.add::<console::generate_newsletter::generate>();
+            commands.add::<console::refresh_popular_posts::refresh_command>();
+            commands.add::<console::clear_response_cache::clear>();
+            commands.add::<console::publish_scheduled_posts::publish_scheduled>();
+            commands.add::<console::preheat_og_images::preheat>();
         })
         .with_views(|views, _| {
             views.namespace("blog", laravel::embed!("resources/views"));
@@ -110,6 +118,11 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
             auth.session::<laravel::model::Users<models::User>>()
                 .discover(env!("CARGO_CRATE_NAME"));
         })
-        .with_routing(crate::routes::register);
-    schedules::install(health_endpoint::install(builder))
+        .with_routing(|routing, config| {
+            routing.health("/up");
+            routing.web(routes::web::routes);
+            routing.routes(routes::mcp::routes);
+            routes::public::register(routing, config);
+        });
+    console::install(health_endpoint::install(builder))
 }

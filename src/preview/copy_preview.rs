@@ -22,7 +22,7 @@ pub fn configure(config: &mut Config, env: &Env) {
             *mailer = laravel::config::mail::MailerConfig::Log;
         }
         config.session.driver = laravel::config::session::Driver::Memory;
-        config.set(crate::edge_cache::EdgeCacheConfig::default());
+        config.set(crate::config::services::EdgeCacheConfig::default());
         let mut monitoring = config.section::<spatie_suspicious_login::Config>().clone();
         monitoring.geolocation = spatie_suspicious_login::drivers::Geolocation::disabled();
         monitoring.reputation = spatie_suspicious_login::drivers::ReputationDriver::default();

@@ -22,8 +22,8 @@ mod native_sessions;
 #[laravel::console::command("flare:test-isolated")]
 pub async fn flare_test(console: &mut Console) -> u8 {
     let config = laravel::config();
-    if !crate::copy_preview::enabled()
-        || config.app.url != crate::fixture_reopen::APP_URL
+    if !crate::preview::copy_preview::enabled()
+        || config.app.url != crate::preview::fixture_reopen::APP_URL
         || std::env::var("FLARE_ENVIRONMENT").as_deref() != Ok("freek-dev-rust-isolated")
     {
         console.error("Flare test requires the isolated read-only application");

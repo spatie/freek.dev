@@ -1,0 +1,9 @@
+#[cfg(feature = "fixtures")]
+pub mod copy_index;
+pub mod copy_preview;
+#[cfg(feature = "fixtures")]
+pub mod fixture_index;
+#[cfg(feature = "fixtures")]
+pub mod fixture_reopen;
+#[cfg(feature = "fixtures")]
+pub mod fixtures;

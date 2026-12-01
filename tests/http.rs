@@ -1,4 +1,4 @@
-use freek_dev::models::Post;
+use app::models::Post;
 use laravel::config::database::ConnectionConfig;
 use laravel::model::create;
 use laravel::testing::TestResponse;
@@ -17,9 +17,8 @@ async fn app() -> Application {
 async fn configured_app(
     configure: impl FnOnce(&mut laravel::config::Config) + 'static,
 ) -> Application {
-    let app = freek_dev::application()
+    let app = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("MAILCOACH_EMAIL_LIST_UUID", "fixture-list")
         .with_config(move |config, _| {
             config.app.url = "http://localhost".into();
@@ -148,7 +147,7 @@ async fn configured_app(
         let password = laravel::hash::PasswordHash::from(
             "$2y$04$nBQavgW9Ti7CyzTmo3vWFuVK7bDQVUb8vjGT4OtWEq1OG7iTXX3nq",
         );
-        create!(freek_dev::models::User {
+        create!(app::models::User {
             name: "Fixture Reader",
             email: "reader@example.test",
             password,
@@ -249,7 +248,7 @@ fn registration_fields(page: &TestResponse, email: &str) -> Vec<(String, String)
 
 #[tokio::test]
 async fn registration_checks_spam_validation_and_opt_in_then_worker_uses_mailcoach_sdk() {
-    use freek_dev::models::User;
+    use app::models::User;
     use wiremock::{
         Mock, MockServer, ResponseTemplate,
         matchers::{body_json, header, method, path},
@@ -394,7 +393,7 @@ async fn registration_honeypot_rejects_filled_fields_and_tampered_timing_without
         .assert_guest();
     assert!(mail.queued::<laravel::auth::VerificationEmail>().is_empty());
     app.scope(async || {
-        assert_eq!(freek_dev::models::User::query().count().await?, 1);
+        assert_eq!(app::models::User::query().count().await?, 1);
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -435,7 +434,7 @@ async fn production_registration_rejects_compromised_password_before_creating_ac
             && request.has_header("Add-Padding", "true")
     });
     app.scope(async || {
-        assert_eq!(freek_dev::models::User::query().count().await?, 1);
+        assert_eq!(app::models::User::query().count().await?, 1);
         assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
         Ok::<_, laravel::Error>(())
     })
@@ -463,7 +462,7 @@ async fn listings_read_database_and_hide_drafts_and_archived_posts() {
 #[tokio::test]
 async fn read_only_copy_blocks_accounts_mutations_draft_secrets_and_external_submission() {
     let app = configured_app(|config| {
-        config.set(freek_dev::copy_preview::CopyPreview {
+        config.set(app::preview::copy_preview::CopyPreview {
             enabled: true,
             asset_origin: Some("https://assets.example.test".into()),
         });
@@ -763,7 +762,7 @@ fn shared_cluster_copy_requires_exact_private_schema_and_scoped_runtime_identity
     let mut config = laravel::config::Config::default();
     config.app.env = laravel::config::app::Environment::Production;
     config.app.url = "https://freek-dev-rust-private-blog-checkpoint-rw3phi.laravel.cloud".into();
-    config.set(freek_dev::copy_preview::CopyPreview {
+    config.set(app::preview::copy_preview::CopyPreview {
         enabled: true,
         asset_origin: None,
     });
@@ -772,7 +771,7 @@ fn shared_cluster_copy_requires_exact_private_schema_and_scoped_runtime_identity
     config
         .database
         .add_connection("copy", ConnectionConfig::new(private));
-    assert!(freek_dev::copy_preview::validate(&config).is_ok());
+    assert!(app::preview::copy_preview::validate(&config).is_ok());
     for unsafe_url in [
         private.replace("freek_migration_test_rust", "freek_dev"),
         private.replace("rust_copy_rw_01a22dc0bc9671bc", "cloud_default"),
@@ -784,13 +783,13 @@ fn shared_cluster_copy_requires_exact_private_schema_and_scoped_runtime_identity
         config
             .database
             .add_connection("copy", ConnectionConfig::new(unsafe_url));
-        assert!(freek_dev::copy_preview::validate(&config).is_err());
+        assert!(app::preview::copy_preview::validate(&config).is_err());
     }
 }
 
 #[tokio::test]
 async fn newsletter_landing_uses_latest_campaign_and_retains_confirmation_urls() {
-    use freek_dev::models::NewsletterCampaign;
+    use app::models::NewsletterCampaign;
 
     let app = app().await;
     app.scope(async || {
@@ -880,7 +879,7 @@ async fn newsletter_landing_uses_latest_campaign_and_retains_confirmation_urls()
 
 #[tokio::test]
 async fn profile_pages_keep_release_catalog_and_group_talks_by_latest_presentation() {
-    use freek_dev::models::{Talk, Video};
+    use app::models::{Talk, Video};
 
     let app = app().await;
     app.get("/music")
@@ -1357,7 +1356,7 @@ async fn community_dates_use_the_source_ordinal_format() {
     let app = app().await;
     app.scope(async || {
         for day in [11, 12, 13, 21, 22, 23, 30] {
-            create!(freek_dev::models::Link {
+            create!(app::models::Link {
                 user_id: 1_i64,
                 title: format!("Link on day {day}"),
                 slug: format!("day-{day}"),
@@ -1389,7 +1388,7 @@ async fn community_dates_use_the_source_ordinal_format() {
 
 #[tokio::test]
 async fn public_posts_credit_submitters_without_exposing_account_details() {
-    use freek_dev::models::User;
+    use app::models::User;
 
     let app = app().await;
     app.scope(async || {
@@ -1731,7 +1730,7 @@ async fn login_with_disabled_providers_ignores_cached_location_and_reputation() 
     app.scope(async || {
         let monitor =
             laravel::container::resolve::<spatie_suspicious_login::SuspiciousLogin>().await?;
-        let attempts = monitor.attempts_for::<freek_dev::models::User>(&1).await?;
+        let attempts = monitor.attempts_for::<app::models::User>(&1).await?;
         assert_eq!(attempts.len(), 1);
         assert!(attempts[0].location.is_none());
         assert!(!attempts[0].blocked);
@@ -1804,7 +1803,7 @@ async fn imported_php_bcrypt_login_persists_a_session_and_records_monitoring() {
             Ok::<_, laravel::Error>(
                 laravel::container::resolve::<spatie_suspicious_login::SuspiciousLogin>()
                     .await?
-                    .attempts_for::<freek_dev::models::User>(&1)
+                    .attempts_for::<app::models::User>(&1)
                     .await?
                     .len(),
             )
@@ -1932,10 +1931,7 @@ async fn password_reset_uses_single_use_database_tokens_and_invalidates_old_sess
         let monitor =
             laravel::container::resolve::<spatie_suspicious_login::SuspiciousLogin>().await?;
         assert_eq!(
-            monitor
-                .attempts_for::<freek_dev::models::User>(&1)
-                .await?
-                .len(),
+            monitor.attempts_for::<app::models::User>(&1).await?.len(),
             2
         );
         Ok::<_, laravel::Error>(())
@@ -1964,7 +1960,7 @@ async fn password_reset_uses_single_use_database_tokens_and_invalidates_old_sess
 
 #[tokio::test]
 async fn verification_resend_requires_authentication_and_skips_verified_users() {
-    use freek_dev::models::User;
+    use app::models::User;
     let app = app().await;
     let mail = app.scope(async || laravel::mail::fake()).await;
     app.post("/email/verify/send-link-again")
@@ -2083,7 +2079,7 @@ async fn php_hmac_signed_verification_is_accepted_but_tampering_is_denied() {
         .assert_ok()
         .assert_see("Email verified");
     let verified = app
-        .scope(async || freek_dev::models::User::query().find(1).await)
+        .scope(async || app::models::User::query().find(1).await)
         .await
         .unwrap()
         .unwrap();
@@ -2092,7 +2088,7 @@ async fn php_hmac_signed_verification_is_accepted_but_tampering_is_denied() {
 
 #[tokio::test]
 async fn community_submission_requires_verification_and_signed_moderation_is_idempotent() {
-    use freek_dev::models::{Link, User};
+    use app::models::{Link, User};
     let app = app().await;
     let mail = app.scope(async || laravel::mail::fake()).await;
     let mut user = app
@@ -2208,7 +2204,7 @@ async fn community_submission_requires_verification_and_signed_moderation_is_ide
 
 #[tokio::test]
 async fn community_submission_validates_fields_and_accepts_optional_description() {
-    use freek_dev::models::{Link, User};
+    use app::models::{Link, User};
     let app = app().await;
     let mail = app.scope(async || laravel::mail::fake()).await;
     let mut user = app
@@ -2279,7 +2275,7 @@ fn moderation_url(html: &str, action: &str) -> String {
 
 #[tokio::test]
 async fn community_moderation_links_require_untampered_unexpired_signatures() {
-    use freek_dev::models::{Link, User};
+    use app::models::{Link, User};
     let app = app().await;
     let mail = app.scope(async || laravel::mail::fake()).await;
     let mut user = app
@@ -2327,7 +2323,7 @@ async fn community_moderation_links_require_untampered_unexpired_signatures() {
 
 #[tokio::test]
 async fn community_approve_and_create_post_schedules_drafts_once_on_free_brussels_weekdays() {
-    use freek_dev::models::{Link, User};
+    use app::models::{Link, User};
     let app = app().await;
     let mail = app.scope(async || laravel::mail::fake()).await;
     let mut user = app
@@ -2432,7 +2428,7 @@ async fn community_approve_and_create_post_schedules_drafts_once_on_free_brussel
 #[tokio::test]
 async fn community_submission_mail_warns_about_published_and_scheduled_posts_and_rejection_sends_no_mail()
  {
-    use freek_dev::models::{Link, User};
+    use app::models::{Link, User};
     let app = app().await;
     let mail = app.scope(async || laravel::mail::fake()).await;
     let mut user = app
@@ -2491,7 +2487,7 @@ async fn community_submission_mail_warns_about_published_and_scheduled_posts_and
 
 #[tokio::test]
 async fn community_create_post_keeps_php_same_day_scheduling_even_after_fourteen() {
-    use freek_dev::{community, models::Link};
+    use app::{http::handlers::community, models::Link};
     let app = app().await;
     let _mail = app.scope(async || laravel::mail::fake()).await;
     app.travel_to(
@@ -2606,7 +2602,7 @@ async fn search_preserves_rank_deduplicates_post_ids_and_hides_stale_private_rec
 #[tokio::test]
 async fn preview_email_assets_are_allowed_only_on_newsletter_content_pages() {
     let app = configured_app(|config| {
-        config.set(freek_dev::copy_preview::CopyPreview {
+        config.set(app::preview::copy_preview::CopyPreview {
             enabled: true,
             asset_origin: Some("https://assets.example.test".into()),
         });
@@ -2614,7 +2610,7 @@ async fn preview_email_assets_are_allowed_only_on_newsletter_content_pages() {
     .await;
     app.scope(async || {
         laravel::db::default_connection()?.query("CREATE TABLE newsletter_campaigns (id INTEGER PRIMARY KEY, mailcoach_uuid TEXT, name TEXT, slug TEXT, edition_number INTEGER, web_view_html TEXT, sent_at TEXT, created_at TEXT, updated_at TEXT)").statement().await?;
-        create!(freek_dev::models::NewsletterCampaign {
+        create!(app::models::NewsletterCampaign {
             mailcoach_uuid: "email-policy", name: "Email policy", slug: "email-policy", edition_number: 84_i64,
             web_view_html: "<link rel=stylesheet href='https://fonts.googleapis.com/css?family=Open+Sans:400'><p style='font-family:Open Sans'>Hi there,</p><img src='https://freek.dev/images/murzicoon.png'><script>window.parent.compromised=true</script>",
             sent_at: "2026-11-28T09:35:00".parse::<laravel::time::civil::DateTime>()?,
@@ -2671,9 +2667,8 @@ async fn legacy_assets_redirect_images_but_serve_fonts_same_origin() {
         .expect(1)
         .mount(&bucket)
         .await;
-    let app = freek_dev::application()
+    let app = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("OBJECT_STORAGE_URL", bucket.uri())
         .create();
     for segment in ["avatars", "uploads", "admin-uploads", "storage"] {

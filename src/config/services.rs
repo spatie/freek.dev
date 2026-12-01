@@ -1,33 +1,58 @@
 use laravel::config::{Config, Env};
 
-use crate::{
-    copy_preview, edge_cache, newsletter, popular, post_images, redirects, search, social, tagging,
-};
+use crate::http::middleware::redirects;
+
+#[derive(Clone, Default)]
+pub(crate) struct CrawlConfig {
+    pub allow_private_networks: bool,
+    pub use_php_index: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct NewsletterConfig {
+    pub email_list_uuid: String,
+}
+
+#[derive(Clone)]
+pub struct AnalyticsConfig {
+    pub property_id: String,
+    pub credentials: Option<String>,
+    pub credentials_path: String,
+}
+
+#[derive(Clone, Default)]
+pub struct EdgeCacheConfig {
+    pub cloud_token: String,
+    pub cloud_environment: String,
+    pub cloudflare_token: String,
+    pub cloudflare_zone: String,
+}
+
+#[derive(Clone, Default)]
+pub struct ImageConfig {
+    pub enabled: bool,
+    pub cloudflare_account: String,
+    pub cloudflare_token: String,
+}
+
+#[derive(Clone, Default)]
+pub struct SocialConfig {
+    pub enabled: bool,
+    pub twitter_consumer_key: String,
+    pub twitter_consumer_secret: String,
+    pub twitter_access_token: String,
+    pub twitter_access_token_secret: String,
+    pub mastodon_token: String,
+}
+
+#[derive(Clone, Default)]
+pub struct TaggingConfig {
+    pub enabled: bool,
+    pub anthropic_key: String,
+}
 
 pub fn configure(config: &mut Config, env: &Env) {
-    // PHP sessions are intentionally not imported; keep both payloads and cookies separate.
-    config.session.cookie = "freekdev_rust_session".into();
-    config.session.files = "storage/framework/rust-sessions".into();
-    config.session.table = "rust_sessions".into();
-    // Native cache values and expiration timestamps are not PHP cache records.
-    for store in config.cache.stores.values_mut() {
-        if let laravel::config::cache::StoreConfig::Database(store) = store {
-            store.table = "rust_cache".into();
-            store.lock_table = "rust_cache_locks".into();
-        }
-    }
-    // PHP job payloads and integer dates are not native queue records.
-    for connection in config.queue.connections.values_mut() {
-        if let laravel::config::queue::ConnectionConfig::Database(connection) = connection {
-            connection.table = "rust_jobs".into();
-        }
-    }
-    if let laravel::config::queue::FailedJobs::Database(failed) = &mut config.queue.failed {
-        failed.table = "rust_failed_jobs".into();
-    }
-    config.queue.batches.table = "rust_job_batches".into();
-    config.queue.batches.jobs_table = "rust_job_batch_jobs".into();
-    config.set(search::CrawlConfig {
+    config.set(CrawlConfig {
         allow_private_networks: env
             .get("SITE_SEARCH_ALLOW_PRIVATE_NETWORKS")
             .unwrap_or(false),
@@ -42,7 +67,7 @@ pub fn configure(config: &mut Config, env: &Env) {
         register_crawl_command: false,
         ..Default::default()
     });
-    config.set(newsletter::NewsletterConfig {
+    config.set(NewsletterConfig {
         email_list_uuid: env.get("MAILCOACH_EMAIL_LIST_UUID").unwrap_or_default(),
     });
     let domain = env.get::<String>("MAILCOACH_DOMAIN").unwrap_or_default();
@@ -56,7 +81,7 @@ pub fn configure(config: &mut Config, env: &Env) {
     }
     config.set(mailcoach.clone());
     config.mail.add_mailer("mailcoach", mailcoach);
-    config.set(popular::AnalyticsConfig {
+    config.set(AnalyticsConfig {
         property_id: env.get("ANALYTICS_PROPERTY_ID").unwrap_or_default(),
         credentials: env
             .get::<String>("ANALYTICS_SERVICE_ACCOUNT_CREDENTIALS")
@@ -65,7 +90,7 @@ pub fn configure(config: &mut Config, env: &Env) {
             .get("ANALYTICS_SERVICE_ACCOUNT_PATH")
             .unwrap_or_else(|| "storage/app/analytics/service-account-credentials.json".into()),
     });
-    config.set(edge_cache::EdgeCacheConfig {
+    config.set(EdgeCacheConfig {
         cloud_token: env.get("LARAVEL_CLOUD_PURGE_TOKEN").unwrap_or_default(),
         cloud_environment: env
             .get("LARAVEL_CLOUD_ENVIRONMENT_ID")
@@ -74,12 +99,12 @@ pub fn configure(config: &mut Config, env: &Env) {
         cloudflare_token: env.get("CLOUDFLARE_API_TOKEN").unwrap_or_default(),
         cloudflare_zone: env.get("CLOUDFLARE_ZONE_ID").unwrap_or_default(),
     });
-    config.set(post_images::ImageConfig {
+    config.set(ImageConfig {
         enabled: env.get("BLOG_OG_CAPTURE_ENABLED").unwrap_or(false),
         cloudflare_account: env.get("CLOUDFLARE_ACCOUNT_ID").unwrap_or_default(),
         cloudflare_token: env.get("CLOUDFLARE_API_TOKEN").unwrap_or_default(),
     });
-    config.set(social::SocialConfig {
+    config.set(SocialConfig {
         enabled: env.get("BLOG_SOCIAL_ENABLED").unwrap_or(false),
         twitter_consumer_key: env.get("TWITTER_CONSUMER_KEY").unwrap_or_default(),
         twitter_consumer_secret: env.get("TWITTER_CONSUMER_SECRET").unwrap_or_default(),
@@ -87,7 +112,7 @@ pub fn configure(config: &mut Config, env: &Env) {
         twitter_access_token_secret: env.get("TWITTER_ACCESS_TOKEN_SECRET").unwrap_or_default(),
         mastodon_token: env.get("MASTODON_TOKEN").unwrap_or_default(),
     });
-    config.set(tagging::TaggingConfig {
+    config.set(TaggingConfig {
         enabled: env.get("BLOG_AI_TAGGING_ENABLED").unwrap_or(false),
         anthropic_key: env.get("ANTHROPIC_API_KEY").unwrap_or_default(),
     });
@@ -106,5 +131,4 @@ pub fn configure(config: &mut Config, env: &Env) {
     }
     monitoring.queue_connection = Some("database".into());
     config.set(monitoring);
-    copy_preview::configure(config, env);
 }

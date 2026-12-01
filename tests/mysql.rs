@@ -1,6 +1,6 @@
 #![cfg(feature = "fixtures")]
 
-use freek_dev::models::Post;
+use app::models::Post;
 use laravel::config::database::ConnectionConfig;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -64,9 +64,8 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     let copy_database_url = url.clone();
     let php_database_url = url.clone();
     let endpoint = mailcoach.uri();
-    let app = freek_dev::application()
+    let app = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("MAILCOACH_EMAIL_LIST_UUID", "fixture-list")
         .with_env("MAIL_MAILER", "mailcoach")
         .with_env("MAILCOACH_DOMAIN", mailcoach.uri())
@@ -84,7 +83,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
                 api_token: "fixture-token".into(),
                 endpoint,
             });
-            config.set(freek_dev::edge_cache::EdgeCacheConfig::default());
+            config.set(app::config::services::EdgeCacheConfig::default());
             config.database.default = "test".into();
             config
                 .database
@@ -214,9 +213,8 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     })
     .await
     .unwrap();
-    let web = freek_dev::application()
+    let web = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_config(move |config, _| {
             config.app.url = "http://localhost".into();
             config.cache.default = "database".into();
@@ -230,9 +228,13 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .await
         .assert_ok()
         .assert_dont_see("Popular articles");
-    app.scope(async || freek_dev::popular::FetchPopularPosts.dispatch().await)
-        .await
-        .unwrap();
+    app.scope(async || {
+        app::jobs::fetch_popular_posts::FetchPopularPosts
+            .dispatch()
+            .await
+    })
+    .await
+    .unwrap();
     app.command("queue:work database --stop-when-empty --max-time=10")
         .await
         .assert_successful();
@@ -243,7 +245,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .assert_see("MySQL fixture");
     web.scope(async || {
         assert_eq!(
-            freek_dev::popular::posts(8)
+            app::services::popular::posts(8)
                 .await?
                 .iter()
                 .map(|post| post.id)
@@ -299,11 +301,11 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .assert_ok()
         .assert_see("Newsletter");
     app.scope(async || {
-        create!(freek_dev::models::Talk {
+        create!(app::models::Talk {
             title: "MySQL talk", location: "Antwerp",
             presented_at: "2026-03-01T12:00:00Z".parse::<laravel::time::Timestamp>()?,
         }).await?;
-        create!(freek_dev::models::Video {
+        create!(app::models::Video {
             title: "MySQL video", text: "Synthetic source-schema fixture", html: "<p>Recorded talk</p>",
             embed: "<iframe title=\"Fixture video\" src=\"https://video.example.test/embed\"></iframe>",
         }).await?;
@@ -762,7 +764,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     .unwrap();
 
     let mut reader = app
-        .scope(async || freek_dev::models::User::query().find(1).await)
+        .scope(async || app::models::User::query().find(1).await)
         .await
         .unwrap()
         .unwrap();
@@ -818,8 +820,8 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
         assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
         assert_eq!(
-            freek_dev::models::Link::query()
-                .filter(freek_dev::models::Link::url.eq("https://example.test/mysql-submission"))
+            app::models::Link::query()
+                .filter(app::models::Link::url.eq("https://example.test/mysql-submission"))
                 .first()
                 .await?
                 .unwrap()
@@ -846,7 +848,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     );
     let admin = app
         .scope(async || {
-            create!(freek_dev::models::User {
+            create!(app::models::User {
                 name: "Admin fixture",
                 email: "freek@spatie.be",
                 password: laravel::hash::PasswordHash::from("unusable-fixture-password"),
@@ -970,9 +972,8 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     let released = std::sync::Arc::new(tokio::sync::Notify::new());
     let reader_started = started.clone();
     let reader_released = released.clone();
-    let copy = freek_dev::application()
+    let copy = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("BLOG_READONLY_COPY", "1")
         .with_config(move |config, _| {
             config.app.url = "http://localhost".into();
@@ -1120,9 +1121,8 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         }
         Ok::<_, laravel::Error>(())
     }).await.unwrap();
-    let php = freek_dev::application()
+    let php = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("SITE_SEARCH_USE_PHP_INDEX", "true")
         .with_config(move |config, _| {
             config.app.url = "http://localhost".into();

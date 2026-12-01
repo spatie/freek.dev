@@ -2,21 +2,15 @@ use laravel::http::client::{self, Error};
 use laravel::queue::{Queueable, job};
 use laravel::time::ToSpan;
 
-#[derive(Clone, Default)]
-pub struct EdgeCacheConfig {
-    pub cloud_token: String,
-    pub cloud_environment: String,
-    pub cloudflare_token: String,
-    pub cloudflare_zone: String,
-}
+use crate::config::services::EdgeCacheConfig;
 
 #[derive(Queueable)]
 pub struct PurgeEdgeCache;
 
-#[job]
+#[job(name = "freek_dev::edge_cache::PurgeEdgeCache")]
 impl PurgeEdgeCache {
     async fn handle(self) -> laravel::Result<()> {
-        crate::copy_preview::require_writable()?;
+        crate::preview::copy_preview::require_writable()?;
         let config = laravel::config();
         let settings = config.section::<EdgeCacheConfig>();
         let mut targets = Vec::new();

@@ -8,20 +8,13 @@ use laravel::{
     time::ToSpan,
 };
 
-use crate::models::{Post, User};
-
-#[derive(Clone, Default)]
-pub struct SocialConfig {
-    pub enabled: bool,
-    pub twitter_consumer_key: String,
-    pub twitter_consumer_secret: String,
-    pub twitter_access_token: String,
-    pub twitter_access_token_secret: String,
-    pub mastodon_token: String,
-}
+use crate::{
+    config::services::SocialConfig,
+    models::{Post, User},
+};
 
 pub fn enabled() -> bool {
-    !crate::copy_preview::enabled() && laravel::config().section::<SocialConfig>().enabled
+    !crate::preview::copy_preview::enabled() && laravel::config().section::<SocialConfig>().enabled
 }
 
 #[derive(Queueable)]
@@ -49,7 +42,7 @@ impl TootPost {
 }
 
 async fn share(id: i64, twitter: bool, attempt: &Attempt) -> laravel::Result<()> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     if !enabled() {
         return Ok(());
     }
@@ -78,7 +71,7 @@ async fn send(id: i64, twitter: bool, network: &str) -> laravel::Result<()> {
     {
         return Ok(());
     }
-    let tags = crate::topics::for_posts(&[id])
+    let tags = crate::http::handlers::topics::for_posts(&[id])
         .await?
         .remove(&id)
         .unwrap_or_default();
@@ -98,7 +91,7 @@ async fn send(id: i64, twitter: bool, network: &str) -> laravel::Result<()> {
         .filter(|url| !url.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| format!("{}{}", config.app.url.trim_end_matches('/'), post.path()));
-    let promotional_url = crate::content::social_url(
+    let promotional_url = crate::services::content::social_url(
         &promotional_url,
         network,
         &format!("blogpost-{}-{}", id, post.slug),

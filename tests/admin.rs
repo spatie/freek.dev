@@ -1,6 +1,6 @@
 #![cfg(feature = "fixtures")]
 
-use freek_dev::models::{Post, User};
+use app::models::{Post, User};
 use laravel::config::database::ConnectionConfig;
 use laravel::db::{self, Values, col};
 use laravel::model::create;
@@ -17,22 +17,19 @@ async fn configured_app(
         laravel::foundation::ApplicationBuilder,
     ) -> laravel::foundation::ApplicationBuilder,
 ) -> Application {
-    let app = freek_dev::application()
-        .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
-        .with_config(|config, _| {
-            config.app.url = "http://localhost".into();
-            config.app.key = Some("base64:eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=".into());
-            config.session.driver = laravel::config::session::Driver::Memory;
-            config.queue.default = "database".into();
-            let mut connection = ConnectionConfig::new("sqlite::memory:");
-            connection.max_connections = 1;
-            config.database.default = "test".into();
-            config.database.add_connection("test", connection);
-        });
+    let app = app::testing::configure().unwrap().with_config(|config, _| {
+        config.app.url = "http://localhost".into();
+        config.app.key = Some("base64:eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=".into());
+        config.session.driver = laravel::config::session::Driver::Memory;
+        config.queue.default = "database".into();
+        let mut connection = ConnectionConfig::new("sqlite::memory:");
+        connection.max_connections = 1;
+        config.database.default = "test".into();
+        config.database.add_connection("test", connection);
+    });
     let app = configure(app).create();
     app.scope(async || {
-        freek_dev::fixtures::schema().await?;
+        app::preview::fixtures::schema().await?;
         create!(User {
             name: "Admin fixture",
             email: "freek@spatie.be",
@@ -493,7 +490,7 @@ async fn analytics_and_newsletter_show_explicit_unavailable_states() {
 async fn read_only_copy_denies_authenticated_admin_reads_and_writes() {
     let app = configured_app(|builder| {
         builder.with_config(|config, _| {
-            config.set(freek_dev::copy_preview::CopyPreview {
+            config.set(app::preview::copy_preview::CopyPreview {
                 enabled: true,
                 asset_origin: None,
             });

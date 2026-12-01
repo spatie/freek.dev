@@ -1,4 +1,3 @@
-use laravel::console::Console;
 use laravel::db::col;
 use laravel::prelude::*;
 use laravel::time::{
@@ -11,10 +10,10 @@ use serde::Serialize;
 use spatie_mailcoach_sdk::{CreateCampaign, ListOptions, Mailcoach, MailcoachConfig};
 
 use crate::{
-    content,
+    config::services::NewsletterConfig,
+    http::handlers::topics,
     models::{Link, Post, User},
-    newsletter::NewsletterConfig,
-    topics,
+    services::content,
 };
 
 #[derive(Serialize)]
@@ -78,17 +77,6 @@ impl NewsletterPost {
     }
 }
 
-#[laravel::console::command("newsletter:generate")]
-pub async fn generate(console: &mut Console, client: Inject<Mailcoach>) -> laravel::Result<()> {
-    let result = create_campaign(&client).await?;
-    console.info(format!(
-        "freek.dev newsletter #{} has been created with posts from {} until {}!",
-        result.edition, result.start, result.end
-    ));
-    console.info(format!("Mailcoach URL: {}", result.url));
-    Ok(())
-}
-
 #[derive(Serialize)]
 pub struct GeneratedNewsletter {
     pub edition: i64,
@@ -98,7 +86,7 @@ pub struct GeneratedNewsletter {
 }
 
 pub async fn create_campaign(client: &Mailcoach) -> laravel::Result<GeneratedNewsletter> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     let page = client
         .campaigns(&ListOptions::default())
         .await
@@ -109,7 +97,7 @@ pub async fn create_campaign(client: &Mailcoach) -> laravel::Result<GeneratedNew
         .into_iter()
         .find(|campaign| campaign.name.starts_with("freek.dev newsletter"))
         .ok_or_else(|| laravel::Error::msg("Could not find a freek.dev campaign"))?;
-    let edition = crate::newsletter::edition_number(&latest.name) + 1;
+    let edition = crate::services::newsletter::edition_number(&latest.name) + 1;
     let zone = TimeZone::get("Europe/Brussels")?;
     // Carbon keeps the campaign timestamp's calendar date/offset, rather than converting to Brussels.
     let created =

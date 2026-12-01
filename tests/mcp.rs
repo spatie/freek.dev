@@ -1,6 +1,6 @@
 #![cfg(feature = "fixtures")]
 
-use freek_dev::models::User;
+use app::models::User;
 use laravel::config::database::ConnectionConfig;
 use laravel::db::{self, Values, col};
 use laravel::model::create;
@@ -16,9 +16,8 @@ async fn app() -> Application {
 
 async fn app_with_database(database_url: &str) -> Application {
     let url = database_url.to_owned();
-    let app = freek_dev::application()
+    let app = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_config(move |config, _| {
             config.app.url = "https://freek.dev".into();
             config.app.key = Some("base64:eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=".into());
@@ -43,7 +42,7 @@ async fn app_with_database(database_url: &str) -> Application {
         app.command("migrate --force").await.assert_successful();
     } else {
         app.scope(async || {
-            freek_dev::fixtures::schema().await?;
+            app::preview::fixtures::schema().await?;
             schema().await
         })
         .await
@@ -745,9 +744,8 @@ async fn throttles_authenticated_requests_and_disables_mcp_on_readonly_copies() 
         .await
         .assert_status(429)
         .assert_header("retry-after", "1");
-    let copy = freek_dev::application()
+    let copy = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("BLOG_READONLY_COPY", "1")
         .with_config(|config, _| {
             config.database.default = "test".into();

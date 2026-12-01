@@ -3,7 +3,7 @@ use laravel::time::tz::TimeZone;
 use spatie_feed::{Feed, FeedItem};
 use spatie_tags::{TagQuery, Tags};
 
-use crate::{content, models::Post};
+use crate::{models::Post, services::content};
 
 pub async fn show(request: Request) -> laravel::Result<Response> {
     let (title, description) = match request.path() {

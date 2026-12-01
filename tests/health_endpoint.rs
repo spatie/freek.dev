@@ -35,9 +35,8 @@ fn application(
     static LOGGER: OnceLock<laravel::foundation::LogGuard> = OnceLock::new();
     let logs = LOGS.clone();
     let writer = logs.clone();
-    let mut builder = freek_dev::application()
+    let mut builder = app::testing::configure()
         .unwrap()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
         .replace_env(Env::default())
         .with_env("APP_ENV", environment)
         .with_env("APP_DEBUG", debug.to_string())

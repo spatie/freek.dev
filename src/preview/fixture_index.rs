@@ -7,7 +7,7 @@ use laravel::{console::Console, db};
 use spatie_crawler::{FetchRequest, Fetcher, HttpFetcher, ResponseBodyPolicy};
 use spatie_site_search::{DefaultIndexer, Hit, SearchConfig, SiteSearch, drivers::Driver};
 
-use crate::fixture_reopen::{
+use crate::preview::fixture_reopen::{
     APP_URL, DATABASE, RUNTIME_TABLES, TABLES, require, verify_migrations, verify_no_copy,
     verify_posts, verify_tags,
 };
@@ -34,10 +34,10 @@ pub async fn run(console: &mut Console) -> laravel::Result<()> {
 async fn index(console: &mut Console, fetcher: &impl Fetcher) -> laravel::Result<()> {
     let config = laravel::config();
     require(
-        crate::copy_preview::enabled() && config.app.url == APP_URL,
+        crate::preview::copy_preview::enabled() && config.app.url == APP_URL,
         "Not the exact isolated read-only preview",
     )?;
-    crate::copy_preview::validate(&config)?;
+    crate::preview::copy_preview::validate(&config)?;
     let connection = db::default_connection()?;
     require(connection.driver_name() == "MySQL", "MySQL required")?;
     connection.transaction(async |tx| {
@@ -98,7 +98,7 @@ async fn fetch_posts(fetcher: &impl Fetcher) -> laravel::Result<Vec<Hit>> {
     let config =
         SearchConfig::new(APP_URL)?.strip_title_suffixes([" - Freek Van der Herten's blog"]);
     let mut pages = Vec::new();
-    for (id, title, original, html) in crate::fixtures::CLOUD_POSTS {
+    for (id, title, original, html) in crate::preview::fixtures::CLOUD_POSTS {
         let url = url::Url::parse(&format!("{APP_URL}/{id}-fixture-{id}"))?;
         let response = fetcher
             .fetch(FetchRequest {
@@ -191,7 +191,7 @@ mod tests {
 
     fn responses(bad_response: bool) -> FakeFetcher {
         let mut fetcher = FakeFetcher::new();
-        for (id, title, original, html) in crate::fixtures::CLOUD_POSTS {
+        for (id, title, original, html) in crate::preview::fixtures::CLOUD_POSTS {
             let badge = if original {
                 " <span>original</span>"
             } else {
@@ -222,7 +222,7 @@ mod tests {
     ) -> laravel::Application {
         let url = url.to_owned();
         let host = host.to_owned();
-        crate::application()
+        crate::configure()
             .unwrap()
             .for_testing(env!("CARGO_MANIFEST_DIR"))
             .with_env("BLOG_READONLY_COPY", if copy { "1" } else { "0" })
@@ -251,7 +251,7 @@ mod tests {
         assert_eq!(parsed.path(), format!("/{DATABASE}"));
         let renderer = application(&url, responses(false), APP_URL, true);
         let mut served = FakeFetcher::new();
-        for (id, _, _, _) in crate::fixtures::CLOUD_POSTS {
+        for (id, _, _, _) in crate::preview::fixtures::CLOUD_POSTS {
             let path = format!("/{id}-fixture-{id}");
             let response = renderer.get(&path).await;
             response.assert_ok();

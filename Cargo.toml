@@ -5,6 +5,9 @@ edition = "2024"
 rust-version = "1.100"
 publish = false
 
+[lib]
+name = "app"
+
 [features]
 fixtures = []
 

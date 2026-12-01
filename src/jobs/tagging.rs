@@ -6,13 +6,7 @@ use laravel::{
 use serde::Deserialize;
 use spatie_tags::{HasTags, Tags};
 
-use crate::models::Post;
-
-#[derive(Clone, Default)]
-pub struct TaggingConfig {
-    pub enabled: bool,
-    pub anthropic_key: String,
-}
+use crate::{config::services::TaggingConfig, models::Post};
 
 #[derive(Queueable)]
 pub struct GeneratePostTags {
@@ -22,7 +16,7 @@ pub struct GeneratePostTags {
 #[job(name = "blog.generate-post-tags", tries = 3, backoff = [60.seconds(), 10.minutes()])]
 impl GeneratePostTags {
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
-        crate::copy_preview::require_writable()?;
+        crate::preview::copy_preview::require_writable()?;
         let config = laravel::config();
         let settings = config.section::<TaggingConfig>();
         if !settings.enabled {
@@ -44,7 +38,7 @@ async fn generate(id: i64, config: &TaggingConfig) -> laravel::Result<()> {
         return Ok(());
     };
     if !post.published
-        || !crate::topics::for_posts(&[id])
+        || !crate::http::handlers::topics::for_posts(&[id])
             .await?
             .remove(&id)
             .unwrap_or_default()
@@ -110,7 +104,7 @@ async fn generate(id: i64, config: &TaggingConfig) -> laravel::Result<()> {
         .collect();
     // An editor may have supplied tags while the provider was responding.
     if !names.is_empty()
-        && crate::topics::for_posts(&[id])
+        && crate::http::handlers::topics::for_posts(&[id])
             .await?
             .remove(&id)
             .unwrap_or_default()
@@ -120,7 +114,7 @@ async fn generate(id: i64, config: &TaggingConfig) -> laravel::Result<()> {
         post.taggable()
             .sync_names(&Tags::new("en")?, &names, None)
             .await?;
-        crate::publication::invalidate().await?;
+        crate::services::publication::invalidate().await?;
     }
     Ok(())
 }

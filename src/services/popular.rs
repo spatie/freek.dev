@@ -1,23 +1,12 @@
 use std::{collections::HashMap, time::Duration};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use laravel::{
-    console::Console,
-    queue::{Queueable, job},
-    time::ToSpan,
-};
+use laravel::time::ToSpan;
 use spatie_analytics::{Analytics, Config, Period};
 
-use crate::{edge_cache::PurgeEdgeCache, models::Post};
+use crate::{config::services::AnalyticsConfig, models::Post};
 
 const CACHE_KEY: &str = "freekdev.popular-posts.v1";
-
-#[derive(Clone)]
-pub struct AnalyticsConfig {
-    pub property_id: String,
-    pub credentials: Option<String>,
-    pub credentials_path: String,
-}
 
 pub fn client(settings: &AnalyticsConfig) -> laravel::Result<Analytics> {
     let config =
@@ -49,8 +38,8 @@ pub async fn posts(limit: usize) -> laravel::Result<Vec<Post>> {
     Ok(posts)
 }
 
-async fn refresh() -> laravel::Result<()> {
-    crate::copy_preview::require_writable()?;
+pub(crate) async fn refresh() -> laravel::Result<()> {
+    crate::preview::copy_preview::require_writable()?;
     let client = laravel::container::resolve::<Analytics>().await?;
     let client = (*client).clone().with_cache(
         laravel::cache::store(&laravel::config().cache.default)?,
@@ -110,28 +99,5 @@ async fn refresh() -> laravel::Result<()> {
             .clear()
             .await?;
     }
-    Ok(())
-}
-
-#[derive(Queueable)]
-pub struct FetchPopularPosts;
-
-#[job]
-impl FetchPopularPosts {
-    async fn handle(self) -> laravel::Result<()> {
-        // Like the source job, keep the last good IDs until their TTL and report provider failures.
-        if let Err(error) = refresh().await {
-            laravel::report(error);
-        }
-        PurgeEdgeCache.dispatch().await?;
-        Ok(())
-    }
-}
-
-#[laravel::console::command("analytics:refresh-popular")]
-pub async fn refresh_command(console: &mut Console) -> laravel::Result<()> {
-    refresh().await?;
-    PurgeEdgeCache.dispatch().await?;
-    console.info("Refreshed popular-post cache; queued edge purge");
     Ok(())
 }

@@ -89,10 +89,10 @@ async fn run(console: &mut Console, reset: bool) -> laravel::Result<()> {
 async fn verify_and_reopen(console: &mut Console, reset: bool) -> laravel::Result<()> {
     let config = laravel::config();
     require(
-        crate::copy_preview::enabled() && config.app.url == APP_URL,
+        crate::preview::copy_preview::enabled() && config.app.url == APP_URL,
         "Not the exact isolated read-only preview",
     )?;
-    crate::copy_preview::validate(&config)?;
+    crate::preview::copy_preview::validate(&config)?;
     let configured = config.database.connections.get(&config.database.default);
     require(
         configured.is_some_and(|connection| {
@@ -209,7 +209,7 @@ async fn verify_and_reopen(console: &mut Console, reset: bool) -> laravel::Resul
             }
             fixture_reset_counts.push(format!("{table}={removed}"));
         }
-        crate::fixtures::seed_cloud_preview(&mut tx).await?;
+        crate::preview::fixtures::seed_cloud_preview(&mut tx).await?;
     }
     console.info("Checking required-empty accounts, durable authentication/history and other content tables.");
     for table in &tables {
@@ -372,7 +372,8 @@ pub(crate) async fn verify_posts(tx: &mut db::AnyTransaction<'_>) -> laravel::Re
         .select()
         .await?;
     require(rows.len() == 3, "Fixture post inventory differs")?;
-    for (row, (id, title, original, html)) in rows.iter().zip(crate::fixtures::CLOUD_POSTS) {
+    for (row, (id, title, original, html)) in rows.iter().zip(crate::preview::fixtures::CLOUD_POSTS)
+    {
         require(
             row.try_get::<i64>("id")? == id
                 && row.try_get::<String>("title")? == title

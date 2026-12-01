@@ -6,7 +6,7 @@ use laravel::view::View;
 use serde::Serialize;
 use spatie_tags::{Tag, TagQuery, Tags};
 
-use crate::{models::Post, posts};
+use crate::{http::handlers::posts, models::Post};
 
 #[derive(Clone, Serialize)]
 pub struct Topic {

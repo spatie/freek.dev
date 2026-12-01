@@ -9,9 +9,9 @@ use laravel::view::View;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    content,
+    http::handlers::posts::Listing,
     models::{Link, Post, User},
-    posts::Listing,
+    services::content,
 };
 
 #[derive(Serialize)]
@@ -171,7 +171,7 @@ pub async fn approve_and_create_post(Params(id): Params<i64>) -> laravel::Result
 }
 
 pub async fn approve_link(id: i64) -> laravel::Result<bool> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     laravel::db::transaction(async |_| {
         let link = Link::query()
             .filter(Link::id.eq(id))
@@ -208,7 +208,7 @@ async fn approve_record(link: &Link) -> laravel::Result<()> {
 }
 
 pub async fn reject_link(id: i64) -> laravel::Result<()> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     laravel::db::transaction(async |_| {
         Link::query()
             .filter(Link::id.eq(id))
@@ -233,7 +233,7 @@ pub async fn reject_link(id: i64) -> laravel::Result<()> {
 }
 
 pub async fn approve_link_and_create_post(id: i64) -> laravel::Result<Option<DateTime>> {
-    crate::copy_preview::require_writable()?;
+    crate::preview::copy_preview::require_writable()?;
     laravel::db::transaction(async |_| {
         let link = Link::query()
             .filter(Link::id.eq(id))
@@ -260,7 +260,7 @@ pub async fn approve_link_and_create_post(id: i64) -> laravel::Result<Option<Dat
             preview_secret: laravel::str::random(32),
         })
         .await?;
-        crate::publication::post_saved(post.id).await?;
+        crate::services::publication::post_saved(post.id).await?;
         approve_record(&link).await?;
         Ok(Some(publish_date))
     })
