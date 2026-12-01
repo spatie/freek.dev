@@ -146,6 +146,17 @@ impl Middleware for ReadOnlyCopy {
             .asset_origin
             .as_deref()
             .unwrap_or("");
+        let email =
+            request.path() == "/newsletter" || request.path().starts_with("/newsletter/archive/");
+        let (email_styles, email_fonts, email_images) = if email {
+            (
+                " https://fonts.googleapis.com",
+                " https://fonts.gstatic.com",
+                " https://freek.dev",
+            )
+        } else {
+            ("", "", "")
+        };
         let response = if blocked {
             Response::new("Unavailable in this read-only preview").with_status(403)
         } else if request.path() == "/up" {
@@ -184,7 +195,7 @@ impl Middleware for ReadOnlyCopy {
             .with_header("cache-control", "private, no-store")
             .with_header("referrer-policy", "strict-origin")
             .with_header("content-security-policy", format!(
-                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cloud.typography.com https://freek.dev; font-src 'self' data:; img-src 'self' data: {assets}; connect-src 'none'; form-action 'none'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cloud.typography.com https://freek.dev{email_styles}; font-src 'self' data:{email_fonts}; img-src 'self' data: {assets}{email_images}; connect-src 'none'; form-action 'none'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
             )))
     }
 }

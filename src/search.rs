@@ -6,7 +6,7 @@ use laravel::db;
 use laravel::prelude::*;
 use laravel::queue::{Queueable, job};
 use laravel::view::View;
-use spatie_site_search::{SearchConfig, SiteSearch};
+use spatie_site_search::{SearchConfig, SiteSearch, drivers::DatabaseDriver};
 
 use crate::{models::Post, posts};
 
@@ -22,7 +22,10 @@ pub struct SearchQuery {
 }
 
 pub async fn show(Query(query): Query<SearchQuery>) -> laravel::Result<View> {
-    let search = SiteSearch::new(db::default_connection()?, "freek")?;
+    let search = SiteSearch::with_driver(
+        DatabaseDriver::new(db::default_connection()?).full_text(),
+        "freek",
+    )?;
     let mut seen = HashSet::new();
     let mut results = Vec::new();
     if !query.query.is_empty() {

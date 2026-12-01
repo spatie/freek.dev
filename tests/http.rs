@@ -2564,14 +2564,72 @@ async fn search_preserves_rank_deduplicates_post_ids_and_hides_stale_private_rec
     })
     .await
     .unwrap();
-    let response = app.get("/search?query=needle").await;
-    response
-        .assert_ok()
-        .assert_see("Older original")
-        .assert_see("A curated link")
-        .assert_dont_see("Private draft")
-        .assert_dont_see("Archived article");
-    let html = response.text();
-    assert_eq!(html.matches("Older original").count(), 1);
-    assert!(html.find("Older original").unwrap() < html.find("A curated link").unwrap());
+    for query in ["needle", "need"] {
+        let response = app.get(format!("/search?query={query}")).await;
+        response
+            .assert_ok()
+            .assert_see("Older original")
+            .assert_see("A curated link")
+            .assert_dont_see("Private draft")
+            .assert_dont_see("Archived article");
+        let html = response.text();
+        assert_eq!(html.matches("Older original").count(), 1);
+        assert!(html.find("Older original").unwrap() < html.find("A curated link").unwrap());
+    }
+}
+
+#[tokio::test]
+async fn preview_email_assets_are_allowed_only_on_newsletter_content_pages() {
+    let app = configured_app(|config| {
+        config.set(freek_dev::copy_preview::CopyPreview {
+            enabled: true,
+            asset_origin: Some("https://assets.example.test".into()),
+        });
+    })
+    .await;
+    app.scope(async || {
+        laravel::db::default_connection()?.query("CREATE TABLE newsletter_campaigns (id INTEGER PRIMARY KEY, mailcoach_uuid TEXT, name TEXT, slug TEXT, edition_number INTEGER, web_view_html TEXT, sent_at TEXT, created_at TEXT, updated_at TEXT)").statement().await?;
+        create!(freek_dev::models::NewsletterCampaign {
+            mailcoach_uuid: "email-policy", name: "Email policy", slug: "email-policy", edition_number: 84_i64,
+            web_view_html: "<link rel=stylesheet href='https://fonts.googleapis.com/css?family=Open+Sans:400'><p style='font-family:Open Sans'>Hi there,</p><img src='https://freek.dev/images/murzicoon.png'><script>window.parent.compromised=true</script>",
+            sent_at: "2026-11-28T09:35:00".parse::<laravel::time::civil::DateTime>()?,
+        }).await?;
+        Ok::<_, laravel::Error>(())
+    }).await.unwrap();
+    for path in [
+        "/newsletter",
+        "/newsletter/archive/email-policy",
+        "/",
+        "/search",
+    ] {
+        let response = app.get(path).await;
+        response.assert_ok();
+        let policy = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap();
+        let email = path.starts_with("/newsletter");
+        assert_eq!(policy.contains("https://fonts.googleapis.com"), email);
+        assert_eq!(policy.contains("https://fonts.gstatic.com"), email);
+        assert_eq!(
+            policy.contains("img-src 'self' data: https://assets.example.test https://freek.dev;"),
+            email
+        );
+        for directive in [
+            "script-src 'self';",
+            "connect-src 'none';",
+            "form-action 'none';",
+            "frame-src 'self';",
+            "object-src 'none';",
+            "frame-ancestors 'none'",
+        ] {
+            assert!(policy.contains(directive), "{path}: {directive}");
+        }
+        if email {
+            response
+                .assert_see_html(" inert")
+                .assert_see_html("sandbox=\"allow-same-origin\"")
+                .assert_dont_see_html("allow-scripts")
+                .assert_dont_see_html("<script>window.parent.compromised");
+        }
+    }
 }

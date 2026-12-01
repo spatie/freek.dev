@@ -1050,4 +1050,57 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
                 .assert_see(title);
         }
     }
+    app.scope(async || {
+        use spatie_site_search::{Document, Hit, drivers::Driver};
+        let mut documents = Vec::new();
+        for (id, title, text) in [
+            (9001_i64, "Body frequency fixture", "needle ".repeat(50)),
+            (
+                9002_i64,
+                "needle needle needle needle",
+                "Unrelated body".into(),
+            ),
+        ] {
+            create!(Post {
+                id,
+                title,
+                slug: format!("ranking-{id}"),
+                published: true,
+                archived: false,
+                original_content: true,
+                preview_secret: "disposable-ranking-fixture",
+            })
+            .await?;
+            documents.push(Hit {
+                id: format!("ranking-{id}"),
+                document: Document {
+                    url: format!("http://localhost/{id}-ranking-{id}"),
+                    title: title.into(),
+                    content: text,
+                    ..Default::default()
+                },
+                score: 0.0,
+            });
+        }
+        spatie_site_search::SiteSearch::new(laravel::db::default_connection()?, "freek")?
+            .driver()
+            .replace("freek", &documents)
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    // A title-boosted, capped token sum ranks the second post first; PHP MySQL FULLTEXT does not.
+    for query in ["needle", "need"] {
+        let response = copy.get(format!("/search?query={query}")).await;
+        response
+            .assert_ok()
+            .assert_see("Body frequency fixture")
+            .assert_see("needle needle needle needle");
+        let html = response.text();
+        assert!(
+            html.find("Body frequency fixture").unwrap()
+                < html.find("needle needle needle needle").unwrap()
+        );
+    }
 }
