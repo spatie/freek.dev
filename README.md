@@ -4,6 +4,14 @@ Private, incomplete migration of the public blog to `laravel-rust =0.1.0`. Rust 
 
 The behavior reference is `spatie/freek.dev` at `1ef00da4b032f18b1356adc1708cf0d12d4fa0c1`. The original blog's CSS, assets and page copy are retained where translated. The admin translates the source Filament resources, pages and widgets into application-owned MiniJinja, CSS and JavaScript components; it does not implement a Filament framework.
 
+## Flare
+
+`flareapp =0.2.0` starts once in synchronous `main`; its guard lives until the native application stops. Laravel's existing logger receives the Flare layer, and its error reporter forwards framework failures, including caught HTTP/command panics. The SDK's separate panic hook is disabled to avoid duplicate reports. Release builds retain limited debug information. No additional Tokio runtime, subscriber, HTTP server or public test route is installed.
+
+Set `FLARE_KEY` securely and label `FLARE_ENVIRONMENT` for the actual environment. The initial integration sends errors only: trace sampling is zero, log/SQL events and breadcrumbs are excluded, and no request middleware or user scopes are registered. Error messages and stack traces still go to Flare; do not put credentials or private input into errors. The requested host-details feature sends host/OS metadata, not environment variables. Client IP censorship is enabled.
+
+The `fixtures` feature provides `flare:test-isolated`, which requires the exact isolated Cloud URL, read-only copy mode and `FLARE_ENVIRONMENT=freek-dev-rust-isolated`. It sends one fixed handled error and waits for the queue. Run it only with explicit authorization; a printed tracking UUID and drained queue do not prove ingestion. For that one process, SDK debug output records the actual HTTP acceptance status. Do not enable debug logging for the serving app, repeat an uncertain send, or claim dashboard visibility from queue status alone.
+
 ## Run locally
 
 The framework and integrated Laravel ports use crates.io `=0.1.0` releases, with checksums in `Cargo.lock`. Crawler retains its existing `=0.2.2` pin. The dependency graph has no Git sources or optimizer patch. Cargo builds need no private GitHub token; this does not change the application's private repository or provider credentials.

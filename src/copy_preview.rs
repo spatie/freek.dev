@@ -55,6 +55,7 @@ pub fn command_allowed(config: &Config, arguments: &[String]) -> bool {
         || arguments == ["fixtures:reset-preview"]
         || (cfg!(feature = "fixtures") && arguments == ["fixtures:index-preview"])
         || (cfg!(feature = "fixtures") && arguments == ["copy:index-imported"])
+        || (cfg!(feature = "fixtures") && arguments == ["flare:test-isolated"])
 }
 
 pub fn validate(config: &Config) -> laravel::Result<()> {

@@ -19,6 +19,29 @@ mod native_queue;
 #[path = "../database/migrations/2026_11_30_000000_create_rust_sessions.rs"]
 mod native_sessions;
 
+#[laravel::console::command("flare:test-isolated")]
+pub async fn flare_test(console: &mut Console) -> u8 {
+    let config = laravel::config();
+    if !crate::copy_preview::enabled()
+        || config.app.url != crate::fixture_reopen::APP_URL
+        || std::env::var("FLARE_ENVIRONMENT").as_deref() != Ok("freek-dev-rust-isolated")
+    {
+        console.error("Flare test requires the isolated read-only application");
+        return 1;
+    }
+    let error = std::io::Error::other("Freek.dev Rust isolated Laravel Cloud integration test");
+    let Some(id) = flareapp::report_error(&error) else {
+        console.error("Flare client did not queue the test report");
+        return 1;
+    };
+    let drained = flareapp::flush(std::time::Duration::from_secs(30));
+    console.info(format!(
+        "Flare test tracking UUID: {id}; queue drained: {drained}"
+    ));
+    // Queue drain is not delivery acceptance; verify the SDK's HTTP response separately.
+    u8::from(!drained)
+}
+
 async fn migrate_storage(connection: db::AnyConnection) -> laravel::Result<()> {
     let mut transaction = connection.begin().await?;
     native_sessions::migrate(&mut transaction).await?;

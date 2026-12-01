@@ -37,9 +37,14 @@ scraper = "0.24"
 spatie-crawler = "=0.2.2"
 spatie-laravel-og-image = "=0.1.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+flareapp = { version = "=0.2.0", default-features = false, features = ["ureq", "backtrace", "macros", "dotenv", "tracing", "axum", "host-details"] }
+tracing-subscriber = { version = "0.3", features = ["registry"] }
 
 [dev-dependencies]
 wiremock = "0.6"
 
 [profile.dev]
 debug = 0
+
+[profile.release]
+debug = "limited"
