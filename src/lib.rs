@@ -4,6 +4,8 @@ mod admin;
 mod auth;
 pub mod community;
 mod content;
+#[cfg(feature = "fixtures")]
+mod copy_index;
 pub mod copy_preview;
 pub mod edge_cache;
 mod feeds;
@@ -184,6 +186,7 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 commands.add::<fixture_reopen::reopen>();
                 commands.add::<fixture_reopen::reset>();
                 commands.add::<fixture_index::run>();
+                commands.add::<copy_index::run>();
             }
             commands.add::<search::Crawl>();
             commands.add::<newsletter::sync_campaigns>();

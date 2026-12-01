@@ -654,5 +654,42 @@ class NativeFixtureReopenTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout.decode() + result.stderr.decode())
 
 
+@unittest.skipUnless(os.environ.get("BLOG_LOCAL_COPY_TESTS") == "1", "explicit disposable test opt-in required")
+class NativeImportedIndexTests(unittest.TestCase):
+    def test_imported_index_uses_native_public_pages_and_rolls_back_failed_replacement(self):
+        port = int(os.environ.get("BLOG_NATIVE_FIXTURE_PORT", "3306"))
+        admin = pymysql.connect(host="127.0.0.1", port=port, user="root", autocommit=True)
+        self.addCleanup(admin.close)
+        name = "freek_migration_test_rust"
+        self.assertFalse(copy.query(admin, "SELECT SCHEMA_NAME FROM information_schema.schemata WHERE SCHEMA_NAME=%s", (name,)),
+                         "Imported-index rehearsal requires an absent disposable loopback database")
+        copy.query(admin, "CREATE DATABASE " + copy.identifier(name))
+        self.addCleanup(lambda: copy.query(admin, "DROP DATABASE " + copy.identifier(name)))
+        for path in (ROOT / "database/source/mysql-schema.sql", ROOT / "tests/fixtures/mysql-source-additions.sql"):
+            with path.open("rb") as source:
+                subprocess.run(["mysql", "--protocol=TCP", "--host=127.0.0.1", f"--port={port}", "--user=root", name],
+                               stdin=source, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True)
+        environment = {**os.environ, "APP_ENV": "testing", "APP_DEBUG": "false",
+                       "APP_KEY": "base64:" + "eHh4" * 10 + "eHg=", "APP_URL": cloud.APP_URL,
+                       "DATABASE_URL": f"mysql://root@127.0.0.1:{port}/{name}",
+                       "DB_CONNECTION": "mysql", "BLOG_READONLY_COPY": "true", "MAIL_MAILER": "log"}
+        result = subprocess.run([str(ROOT / "target/debug/freek-dev"), "migrate", "--force"], env=environment,
+                                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        admin.select_db(name)
+        for sql in [
+            "UPDATE rust_copy_preview_state SET ready=TRUE",
+            "INSERT INTO rust_copy_transfers VALUES ('9f3ea693-0e5a-3b85-1609-de27249ccfc4')",
+            "INSERT INTO posts (id,title,slug,text,html,published,archived,original_content,preview_secret,publish_date) VALUES (81,'Public title','public-title','Public body','<p>Public body</p>',TRUE,FALSE,FALSE,'redacted',NOW()),(83,'Asymmetric title','asymmetric-title','Asymmetric original','<p>Asymmetric original</p>',TRUE,FALSE,TRUE,'redacted',NOW()),(84,'Archive','archive','archived-sentinel','<p>archived-sentinel</p>',TRUE,TRUE,FALSE,'redacted',NOW()),(85,'Private draft','private-draft','private-draft-word','<p>private-draft-word</p>',FALSE,FALSE,FALSE,'redacted',NULL)",
+            "INSERT INTO rust_cache VALUES ('preservation-sentinel','unchanged','2099-01-01')",
+        ]:
+            copy.query(admin, sql)
+        result = subprocess.run(
+            ["cargo", "test", "--lib", "--all-features", "--locked", "--offline", "copy_index::tests::indexes_public_imported_posts_and_preserves_existing_index_on_failure", "--", "--ignored", "--nocapture"],
+            env={**environment, "BLOG_IMPORTED_INDEX_TEST_MYSQL_URL": environment["DATABASE_URL"]},
+            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stdout.decode() + result.stderr.decode())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

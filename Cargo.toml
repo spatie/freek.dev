@@ -36,9 +36,9 @@ html-escape = "0.2"
 scraper = "0.24"
 spatie-crawler = "=0.2.2"
 spatie-laravel-og-image = { git = "https://github.com/spatie/laravel-og-image-rust", rev = "43e69f9309cbef2129367b7e3606acba82c2a7d5" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 wiremock = "0.6"
 
 [profile.dev]
