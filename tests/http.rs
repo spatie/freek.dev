@@ -816,13 +816,13 @@ async fn newsletter_landing_uses_latest_campaign_and_retains_confirmation_urls()
         .assert_dont_see("Here's the latest edition");
     app.scope(async || {
         for (id, name, sent_at) in [
-            (1_i64, "Latest & useful", "2026-02-01T12:00:00Z"),
-            (2, "Older edition", "2026-01-01T12:00:00Z"),
+            (1_i64, "Latest & useful", "2026-11-28T09:35:03"),
+            (2, "Older edition", "2025-12-31T23:35:00"),
         ] {
             create!(NewsletterCampaign {
                 id, mailcoach_uuid: format!("fixture-{id}"), name, slug: format!("edition-{id}"),
                 edition_number: id, web_view_html: "<h1>Mail content</h1><script>window.parent.compromised = true</script>",
-                sent_at: sent_at.parse::<laravel::time::Timestamp>()?,
+                sent_at: sent_at.parse::<laravel::time::civil::DateTime>()?,
             }).await?;
         }
         Ok::<_, laravel::Error>(())
@@ -831,6 +831,7 @@ async fn newsletter_landing_uses_latest_campaign_and_retains_confirmation_urls()
         .await
         .assert_ok()
         .assert_see("Latest & useful")
+        .assert_see("Sat, Nov 28, 2026 at 9:35 AM")
         .assert_dont_see("Older edition")
         .assert_see_html(
             "sandbox=\"allow-same-origin allow-popups allow-popups-to-escape-sandbox\"",
@@ -840,7 +841,13 @@ async fn newsletter_landing_uses_latest_campaign_and_retains_confirmation_urls()
     app.get("/newsletter/archive/edition-1")
         .await
         .assert_ok()
-        .assert_see("Latest & useful");
+        .assert_see("Latest & useful")
+        .assert_see("Sat, Nov 28, 2026 at 9:35 AM");
+    app.get("/newsletter/archive")
+        .await
+        .assert_ok()
+        .assert_see_html("id=\"year-2025\"")
+        .assert_see_html("datetime=\"2025-12-31\"");
     for (path, title) in [
         ("/newsletter/confirm", "Almost there…"),
         ("/newsletter/confirmed", "Subscribed!"),

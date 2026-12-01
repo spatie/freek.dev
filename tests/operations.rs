@@ -916,7 +916,7 @@ async fn static_and_newsletter_cards_prepare_without_providers_and_respect_copy_
                 slug: "card",
                 edition_number: 123_i64,
                 web_view_html: "<p>Fixture</p>",
-                sent_at: "2026-01-01T12:00:00Z".parse::<laravel::time::Timestamp>()?,
+                sent_at: "2026-01-01T12:00:00".parse::<laravel::time::civil::DateTime>()?,
             })
             .await?;
             Ok::<_, laravel::Error>(())
@@ -1192,7 +1192,7 @@ async fn app(endpoint: String) -> (Application, Arc<Mutex<Vec<String>>>) {
 #[tokio::test]
 async fn newsletter_sync_follows_pages_skips_drafts_and_repeats_and_workers_purge_both_edges() {
     let server = MockServer::start().await;
-    let campaign = |uuid, name, status| json!({"uuid":uuid,"name":name,"status":status,"sent_at":"2026-02-01T12:00:00Z"});
+    let campaign = |uuid, name, status| json!({"uuid":uuid,"name":name,"status":status,"sent_at":"2026-02-01T12:00:00+02:00"});
     Mock::given(method("GET")).and(path("/api/campaigns")).and(|request: &wiremock::Request| request.url.query().is_none_or(str::is_empty))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "data":[campaign("one","freek.dev newsletter #123","sent"),campaign("draft","freek.dev newsletter #125","draft"),campaign("other","Another newsletter","sent")],
@@ -1225,7 +1225,7 @@ async fn newsletter_sync_follows_pages_skips_drafts_and_repeats_and_workers_purg
             .unwrap();
         assert_eq!(campaign.slug, "freekdev-newsletter-123");
         assert_eq!(campaign.edition_number, 123);
-        assert_eq!(campaign.sent_at.to_string(), "2026-02-01T12:00:00Z");
+        assert_eq!(campaign.sent_at.to_string(), "2026-02-01T12:00:00");
         Ok::<_, laravel::Error>(())
     })
     .await

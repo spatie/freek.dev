@@ -101,7 +101,7 @@ pub struct NewsletterCampaign {
     pub name: String,
     pub slug: String,
     pub web_view_html: String,
-    pub sent_at: Timestamp,
+    pub sent_at: DateTime,
     pub edition_number: i64,
 }
 

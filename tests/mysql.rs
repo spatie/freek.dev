@@ -585,7 +585,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .await
         .assert_ok()
         .assert_see("MySQL newsletter fixture")
-        .assert_see("Sun, Feb 1, 2026 at 1:00 PM");
+        .assert_see("Sun, Feb 1, 2026 at 12:00 PM");
     app.command("newsletter:sync-campaigns")
         .await
         .assert_successful();

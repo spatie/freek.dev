@@ -15,7 +15,7 @@ pub async fn index() -> laravel::Result<View> {
         .order_by(NewsletterCampaign::sent_at.desc())
         .first()
         .await?;
-    let campaign_date = latest_campaign.as_ref().map(campaign_date).transpose()?;
+    let campaign_date = latest_campaign.as_ref().map(campaign_date);
     Ok(view(
         "blog::newsletter",
         data! { latest_campaign, campaign_date, path => "/newsletter" },
@@ -41,10 +41,9 @@ pub async fn archive() -> laravel::Result<View> {
         .order_by(NewsletterCampaign::sent_at.desc())
         .get()
         .await?;
-    let timezone = laravel::time::tz::TimeZone::get("Europe/Brussels")?;
     let mut years = std::collections::BTreeMap::<i16, Vec<serde_json::Value>>::new();
     for campaign in campaigns {
-        let sent = campaign.sent_at.to_zoned_datetime(timezone.clone());
+        let sent = campaign.sent_at;
         years.entry(sent.year()).or_default().push(serde_json::json!({
             "slug": campaign.slug, "name": campaign.name, "edition_number": campaign.edition_number,
             "date": sent.strftime("%Y-%m-%d").to_string(), "short_date": sent.strftime("%b %-d").to_string(),
@@ -67,30 +66,25 @@ pub async fn campaign(Params(slug): Params<String>) -> laravel::Result<View> {
         .first()
         .await?
         .or_abort(404)?;
-    let campaign_date = campaign_date(&campaign)?;
+    let campaign_date = campaign_date(&campaign);
     let og_template = if crate::copy_preview::enabled() {
         String::new()
     } else {
         spatie_og_image::Template::view(view("blog::og-newsletter", data! {campaign => &campaign}))?
             .render()?
     };
-    let campaign_month = campaign
-        .sent_at
-        .to_zoned_datetime(laravel::time::tz::TimeZone::get("Europe/Brussels")?)
-        .strftime("%B %Y")
-        .to_string();
+    let campaign_month = campaign.sent_at.strftime("%B %Y").to_string();
     Ok(view(
         "blog::newsletter-campaign",
         data! { campaign, campaign_date, campaign_month, og_template, path => "/newsletter" },
     ))
 }
 
-fn campaign_date(campaign: &NewsletterCampaign) -> laravel::Result<String> {
-    Ok(campaign
+fn campaign_date(campaign: &NewsletterCampaign) -> String {
+    campaign
         .sent_at
-        .to_zoned_datetime(laravel::time::tz::TimeZone::get("Europe/Brussels")?)
         .strftime("%a, %b %-d, %Y at %-I:%M %p")
-        .to_string())
+        .to_string()
 }
 
 #[laravel::console::command("newsletter:sync-campaigns")]
@@ -125,11 +119,10 @@ pub async fn sync_campaigns(
                     .campaign(&campaign.uuid)
                     .await
                     .map_err(|error| laravel::Error::new(502, error))?;
-                let sent_at = campaign
-                    .sent_at
-                    .as_deref()
-                    .or_abort(502)?
-                    .parse::<laravel::time::Timestamp>()?;
+                // Eloquent persists the provider's wall clock, without normalizing its offset.
+                let sent = laravel::time::fmt::temporal::DateTimeParser::new()
+                    .parse_pieces(campaign.sent_at.as_deref().or_abort(502)?)?;
+                let sent_at = sent.date().to_datetime(sent.time().or_abort(502)?);
                 let edition_number = edition_number(&campaign.name);
                 create!(NewsletterCampaign {
                     mailcoach_uuid: campaign.uuid.clone(),
