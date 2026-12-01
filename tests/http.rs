@@ -1251,6 +1251,7 @@ async fn legacy_redirects_are_dynamic_and_do_not_capture_extra_segments() {
 #[tokio::test]
 async fn imported_php_bcrypt_login_persists_a_session_and_records_monitoring() {
     let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
     assert_eq!(app.config().session.cookie, "freekdev_rust_session");
     assert_eq!(app.config().session.table, "rust_sessions");
     assert_eq!(
@@ -1298,7 +1299,9 @@ async fn imported_php_bcrypt_login_persists_a_session_and_records_monitoring() {
     let count = app
         .scope(async || {
             Ok::<_, laravel::Error>(
-                spatie_suspicious_login::attempts_for::<freek_dev::models::User>(&1)
+                laravel::container::resolve::<spatie_suspicious_login::SuspiciousLogin>()
+                    .await?
+                    .attempts_for::<freek_dev::models::User>(&1)
                     .await?
                     .len(),
             )
@@ -1312,6 +1315,21 @@ async fn imported_php_bcrypt_login_persists_a_session_and_records_monitoring() {
         .with_cookies_from(&logout)
         .await
         .assert_status(302);
+    app.post("/login")
+        .header("user-agent", "curl/8.0")
+        .form(serde_json::json!({"email":"reader@example.test","password":"fixture-password"}))
+        .await
+        .assert_status(302)
+        .assert_authenticated();
+    let warnings = mail.queued::<spatie_suspicious_login::SuspiciousLoginMail>();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].mailable().attempt.successful);
+    assert!(!warnings[0].mailable().attempt.blocked);
+    assert!(warnings[0].mailable().attempt.location.is_none());
+    assert!(
+        mail.sent::<spatie_suspicious_login::SuspiciousLoginMail>()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -1407,6 +1425,20 @@ async fn password_reset_uses_single_use_database_tokens_and_invalidates_old_sess
         .await
         .assert_status(302)
         .assert_authenticated();
+    app.scope(async || {
+        let monitor =
+            laravel::container::resolve::<spatie_suspicious_login::SuspiciousLogin>().await?;
+        assert_eq!(
+            monitor
+                .attempts_for::<freek_dev::models::User>(&1)
+                .await?
+                .len(),
+            2
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
     app.post("/password/reset")
         .header("accept", "application/json")
         .form(&reset)

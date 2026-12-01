@@ -4,9 +4,10 @@ use laravel::hash::{self, Password};
 use laravel::mail::{self, Message};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
-use laravel::validation::{InvalidInput, Valid, Validate};
+use laravel::validation::{InvalidInput, Valid, ValidRequest, Validate};
 use laravel::view::View;
 use serde::Deserialize;
+use spatie_suspicious_login::SuspiciousLogin;
 
 use crate::models::User;
 
@@ -106,7 +107,12 @@ fn invalid_token() -> laravel::Error {
         .into()
 }
 
-pub async fn reset(auth: Auth<User>, Valid(form): Valid<Reset>) -> laravel::Result<Redirect> {
+pub async fn reset(
+    monitor: laravel::container::Inject<SuspiciousLogin>,
+    auth: Auth<User>,
+    form: ValidRequest<Reset>,
+) -> laravel::Result<Redirect> {
+    let (form, request) = form.into_parts();
     let cutoff = laravel::now().timestamp().as_second() - 3600;
     let entry = db::table("password_reset_tokens")
         .select(["token", "created_at"])
@@ -150,7 +156,7 @@ pub async fn reset(auth: Auth<User>, Valid(form): Valid<Reset>) -> laravel::Resu
         User::query().find(user.id).await?.ok_or_else(invalid_token)
     })
     .await?;
-    auth.login(&user).await?;
+    monitor.login(&auth, &request, &user, false).await?;
     Ok(Redirect::to(if user.admin {
         "/admin"
     } else {

@@ -1288,12 +1288,12 @@ dependencies = [
  "spatie-laravel-missing-page-redirector",
  "spatie-laravel-responsecache",
  "spatie-laravel-schedule-monitor",
+ "spatie-laravel-suspicious-login",
  "spatie-laravel-tags",
  "spatie-laravel-translatable",
  "spatie-mailcoach-sdk",
  "spatie-markdown",
  "spatie-site-search",
- "spatie-suspicious-login",
  "tokio",
  "url",
  "wiremock",
@@ -2016,6 +2016,12 @@ name = "ipnet"
 version = "2.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
+
+[[package]]
+name = "ipnetwork"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf370abdafd54d13e54a620e8c3e1145f28e46cc9d704bc6d94414559df41763"
 
 [[package]]
 name = "is_terminal_polyfill"
@@ -2997,6 +3003,19 @@ name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
+
+[[package]]
+name = "maxminddb"
+version = "0.27.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76371bd37ce742f8954daabd0fde7f1594ee43ac2200e20c003ba5c3d65e2192"
+dependencies = [
+ "ipnetwork",
+ "log",
+ "memchr",
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "maybe-owned"
@@ -4506,6 +4525,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "spatie-laravel-suspicious-login"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-suspicious-login-rust?rev=058a928e8ddb413b315559da96c488d9e489697e#058a928e8ddb413b315559da96c488d9e489697e"
+dependencies = [
+ "laravel-rust",
+ "maxminddb",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "spatie-laravel-package-tools",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "spatie-laravel-tags"
 version = "0.1.0"
 source = "git+https://github.com/spatie/laravel-tags-rust?rev=adb49588ff1c0a68b1d1874a6be697493a7c5117#adb49588ff1c0a68b1d1874a6be697493a7c5117"
@@ -4574,19 +4609,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "url",
-]
-
-[[package]]
-name = "spatie-suspicious-login"
-version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-suspicious-login-rust?rev=459f7d17b66b842f82b2923f93f23da94b6d1a01#459f7d17b66b842f82b2923f93f23da94b6d1a01"
-dependencies = [
- "laravel-rust",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "uuid",
 ]
 
 [[package]]

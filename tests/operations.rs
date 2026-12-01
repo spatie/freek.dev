@@ -589,6 +589,7 @@ async fn copy_mode_forces_named_mail_to_log_and_registers_no_native_schedule() {
         .unwrap()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_env("BLOG_READONLY_COPY", "1")
+        .with_env("SUSPICIOUS_LOGIN_GEOLOCATION", "ipinfo")
         .with_env("MAIL_MAILER", "mailcoach")
         .with_env("MAILCOACH_DOMAIN", endpoint)
         .with_env("MAILCOACH_TOKEN", "unused-copy-fixture-token")
@@ -600,6 +601,13 @@ async fn copy_mode_forces_named_mail_to_log_and_registers_no_native_schedule() {
         })
         .create();
     app.scope(async || {
+        assert!(matches!(
+            laravel::config()
+                .section::<spatie_suspicious_login::Config>()
+                .geolocation
+                .driver,
+            spatie_suspicious_login::drivers::LocationDriver::Null
+        ));
         laravel::mail::mailer("mailcoach")
             .to("reader@example.test")
             .send(

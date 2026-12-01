@@ -23,6 +23,10 @@ pub fn configure(config: &mut Config, env: &Env) {
         }
         config.session.driver = laravel::config::session::Driver::Memory;
         config.set(crate::edge_cache::EdgeCacheConfig::default());
+        let mut monitoring = config.section::<spatie_suspicious_login::Config>().clone();
+        monitoring.geolocation = spatie_suspicious_login::drivers::Geolocation::disabled();
+        monitoring.reputation = spatie_suspicious_login::drivers::ReputationDriver::default();
+        config.set(monitoring);
         config.set(spatie_mailcoach_sdk::MailcoachConfig {
             api_token: String::new(),
             endpoint: "http://127.0.0.1:9".into(),

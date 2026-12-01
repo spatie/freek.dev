@@ -136,11 +136,37 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     app.scope(async || {
         // Recreate the already-migrated monitor schema from the previous package revision.
         laravel::db::default_connection()?.query("ALTER TABLE rust_monitored_scheduled_tasks DROP COLUMN registered_on_oh_dear_at, DROP COLUMN last_pinged_at; ALTER TABLE rust_monitored_scheduled_task_log_items DROP COLUMN output; DELETE FROM migrations WHERE migration = '2026_11_30_000005_upgrade_rust_schedule_monitor';").unprepared().await?;
+        let connection = laravel::db::default_connection()?;
+        connection.query("DROP TABLE suspicious_login_attempts; CREATE TABLE suspicious_login_attempts (id VARCHAR(255) PRIMARY KEY, user_type VARCHAR(255) NOT NULL, user_id VARCHAR(255) NULL, identifier VARCHAR(255) NULL, successful BOOLEAN NOT NULL, trusted BOOLEAN NOT NULL, created_at BIGINT NOT NULL, data TEXT NOT NULL); INSERT INTO suspicious_login_attempts VALUES ('old-history-sentinel','fixture-user','1',NULL,TRUE,TRUE,1767225600,'{\"old_reason_enum\":\"NewDevice\"}'); DELETE FROM migrations WHERE migration = '2026_12_01_000006_upgrade_native_login_history';").unprepared().await?;
         Ok::<_, laravel::Error>(())
     }).await.unwrap();
     app.command("migrate --force").await.assert_successful();
     app.command("migrate --force").await.assert_successful();
     app.scope(async || {
+        assert_eq!(
+            laravel::db::table("suspicious_login_attempts_v1")
+                .value::<String>("data")
+                .await?,
+            Some(r#"{"old_reason_enum":"NewDevice"}"#.into())
+        );
+        assert_eq!(
+            laravel::db::table("suspicious_login_attempts")
+                .count()
+                .await?,
+            0
+        );
+        assert!(
+            laravel::db::default_connection()?
+                .schema()
+                .has_column("suspicious_login_attempts", "observed_at")
+                .await?
+        );
+        assert!(
+            laravel::db::default_connection()?
+                .schema()
+                .has_table("login_attempts")
+                .await?
+        );
         laravel::db::table("cache")
             .insert(laravel::db::values! {
                 key: "php-cache-sentinel", value: "PHP-only payload", expiration: 2000000000_i64,
@@ -400,7 +426,8 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
             laravel::db::table("suspicious_login_attempts")
                 .count()
                 .await?,
-            2
+            3,
+            "password reset, registration and password login must each be monitored"
         );
         Ok::<_, laravel::Error>(())
     })
@@ -482,11 +509,8 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         })
         .collect();
     assert_eq!(messages.len(), 3);
-    assert!(
-        messages
-            .iter()
-            .any(|message| message["subject"] == "Unusual login to your account")
-    );
+    assert!(messages.iter().any(|message| message["subject"]
+        == format!("Suspicious login to your {} account", app.config().app.name)));
     assert!(messages.iter().any(|message| {
         message["subject"] == "Reset Password Notification"
             && message["html"]
