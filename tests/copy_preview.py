@@ -148,7 +148,7 @@ class LocalCopyTests(unittest.TestCase):
             self.assertEqual(copy.query(connection, "SELECT title,html,submitted_by_user_id FROM posts WHERE id=81"),
                              (("Public title", "<p>Public body</p>", 71),))
             self.assertEqual(copy.query(connection, "SELECT name,email,admin,remember_token,twitter_handle FROM users"),
-                             (("Preview reader 71", "copy-user-71@example.invalid", 0, None, None),))
+                             (("Private name", "copy-user-71@example.invalid", 0, None, None),))
             self.assertEqual(copy.query(connection, "SELECT title,text,html FROM posts WHERE id=82"),
                              (("Unpublished preview 82", None, None),))
             self.assertEqual(copy.query(connection, "SELECT id FROM links"), ((91,),))
@@ -684,6 +684,23 @@ class NativeImportedIndexTests(unittest.TestCase):
             "INSERT INTO rust_cache VALUES ('preservation-sentinel','unchanged','2099-01-01')",
         ]:
             copy.query(admin, sql)
+        # Public attribution is the only copied account projection retained by sanitation.
+        for identifier in range(71, 77):
+            copy.query(admin, "INSERT INTO users (id,name,email,password,remember_token,twitter_handle,admin,email_verified_at) VALUES (%s,%s,%s,'private-hash','private-token','private-handle',TRUE,NOW())",
+                       (identifier, f"Public display {identifier}", f"private-{identifier}@example.invalid"))
+        for sql in [
+            "UPDATE posts SET submitted_by_user_id=71 WHERE id=81",
+            "UPDATE posts SET submitted_by_user_id=72 WHERE id=84",
+            "UPDATE posts SET submitted_by_user_id=73 WHERE id=85",
+            "INSERT INTO links (id,user_id,title,slug,url,status) VALUES (91,74,'Public link','public-link','https://example.invalid/public','approved'),(92,75,'Private link','private-link','https://example.invalid/private','pending')",
+        ]:
+            copy.query(admin, sql)
+        copy.sanitized(admin)
+        self.assertEqual(copy.query(admin, "SELECT id,name FROM users ORDER BY id"),
+                         ((71,"Public display 71"),(72,"Preview reader 72"),(73,"Preview reader 73"),
+                          (74,"Public display 74"),(75,"Preview reader 75"),(76,"Preview reader 76")))
+        self.assertEqual(copy.query(admin, "SELECT COUNT(*) FROM users WHERE password LIKE 'copy-disabled:%' AND admin=FALSE AND remember_token IS NULL AND twitter_handle IS NULL AND email_verified_at IS NULL AND email=CONCAT('copy-user-',id,'@example.invalid')"), ((6,),))
+        copy.query(admin, "INSERT INTO rust_cache VALUES ('preservation-sentinel','unchanged','2099-01-01')")
         result = subprocess.run(
             ["cargo", "test", "--lib", "--all-features", "--locked", "--offline", "copy_index::tests::indexes_public_imported_posts_and_preserves_existing_index_on_failure", "--", "--ignored", "--nocapture"],
             env={**environment, "BLOG_IMPORTED_INDEX_TEST_MYSQL_URL": environment["DATABASE_URL"]},

@@ -19,7 +19,7 @@ try {
     $sourceDatabase = 'freek_dev';
     $hostname = 'db-a2e4b5ec-f387-449e-a689-09bd199063af.eu-central-1.db.laravel.cloud';
 
-    if (! in_array($mode, ['inspect', 'copy'], true)
+    if (! in_array($mode, ['inspect', 'copy', 'public-names'], true)
         || rtrim($environment('APP_URL'), '/') !== 'https://freek.dev'
         || $environment('DB_DATABASE') !== $sourceDatabase
         || $environment('DB_HOST') !== $hostname
@@ -43,6 +43,15 @@ try {
     }
     $source->exec('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     $source->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
+    if ($mode === 'public-names') {
+        $phase = 'public_names_projection';
+        $target = new PDO("mysql:host={$hostname};port=3306;dbname={$targetDatabase};charset=utf8mb4", $environment('DB_USERNAME'), $environment('DB_PASSWORD'), $options);
+        if ($target->query('SELECT DATABASE()')->fetchColumn() !== $targetDatabase) {
+            throw new RuntimeException('Unexpected connected target');
+        }
+        echo json_encode(refreshPublicNames($source, $target, $policy['transfer_id']), JSON_THROW_ON_ERROR).PHP_EOL;
+        exit(0);
+    }
     $phase = 'read_only_source_inventory';
     $inventory = $source->query("SELECT TABLE_NAME, TABLE_TYPE, ENGINE, DATA_LENGTH+INDEX_LENGTH AS estimated_bytes FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME")->fetchAll(PDO::FETCH_ASSOC);
     $names = array_column($inventory, 'TABLE_NAME');
@@ -218,4 +227,91 @@ try {
         'sqlstate' => $exception instanceof PDOException ? $exception->getCode() : null,
         'source_writes' => 0, 'readiness_open' => false], JSON_THROW_ON_ERROR).PHP_EOL;
     exit(1);
+}
+
+function refreshPublicNames(PDO $source, PDO $target, string $transfer): array
+{
+    $started = microtime(true);
+    $target->beginTransaction();
+    if ($target->query('SELECT id,ready FROM rust_copy_preview_state LOCK IN SHARE MODE')->fetchAll(PDO::FETCH_NUM) !== [['1', '1']]
+        || $target->query('SELECT id FROM rust_copy_transfers FOR UPDATE')->fetchAll(PDO::FETCH_COLUMN) !== [$transfer]) {
+        throw new RuntimeException('Imported readiness or transfer differs');
+    }
+    foreach (['TRIGGERS' => 'TRIGGER_SCHEMA', 'EVENTS' => 'EVENT_SCHEMA', 'ROUTINES' => 'ROUTINE_SCHEMA'] as $catalog => $column) {
+        if ((int) $target->query("SELECT COUNT(*) FROM information_schema.{$catalog} WHERE {$column}=DATABASE()")->fetchColumn() !== 0) {
+            throw new RuntimeException('Executable target schema objects rejected');
+        }
+    }
+    if ((int) $target->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND (table_type<>'BASE TABLE' OR engine<>'InnoDB')")->fetchColumn() !== 0) {
+        throw new RuntimeException('Nontransactional target rejected');
+    }
+    $disabled = "SELECT COUNT(*) FROM users WHERE password NOT LIKE 'copy-disabled:%' OR LENGTH(password)<>78 OR remember_token IS NOT NULL OR admin<>FALSE OR email<>CONCAT('copy-user-',id,'@example.invalid') OR email_verified_at IS NOT NULL OR twitter_handle IS NOT NULL";
+    if ((int) $target->query($disabled)->fetchColumn() !== 0) {
+        throw new RuntimeException('Target accounts must remain sanitized and disabled');
+    }
+    $eligible = "EXISTS (SELECT 1 FROM posts WHERE submitted_by_user_id=users.id AND published=TRUE AND archived=FALSE) OR EXISTS (SELECT 1 FROM links WHERE user_id=users.id AND status='approved')";
+    $identifiers = $target->query("SELECT id FROM users WHERE {$eligible} ORDER BY id FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN);
+    if (! $identifiers || count($identifiers) > 2500) {
+        throw new RuntimeException('Public contributor count out of bounds');
+    }
+    $placeholders = implode(',', array_fill(0, count($identifiers), '?'));
+    $statement = $source->prepare("SELECT id,name FROM users WHERE id IN ({$placeholders}) AND ({$eligible}) ORDER BY id LIMIT 2501");
+    $statement->execute($identifiers);
+    $names = $statement->fetchAll(PDO::FETCH_KEY_PAIR);
+    $statement->closeCursor();
+    $source->rollBack();
+    if (array_map('strval', array_keys($names)) !== $identifiers) {
+        throw new RuntimeException('Source public contributor membership differs');
+    }
+    foreach ($names as $name) {
+        if (! is_string($name) || trim($name) === '' || strlen($name) > 1020) {
+            throw new RuntimeException('Invalid public display name');
+        }
+    }
+    $snapshot = function () use ($target, $identifiers, $started): array {
+        $tables = $target->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+        $hashes = [];
+        foreach ($tables as $table) {
+            if (! preg_match('/^[a-z][a-z0-9_]{0,63}$/D', $table)) {
+                throw new RuntimeException('Unexpected target identifier');
+            }
+            $columns = $target->query("SHOW COLUMNS FROM `{$table}`")->fetchAll(PDO::FETCH_COLUMN);
+            $expressions = [];
+            foreach ($columns as $column) {
+                if (! preg_match('/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/D', $column)) {
+                    throw new RuntimeException('Unexpected target column');
+                }
+                $expressions[] = $table === 'users' && $column === 'name'
+                    ? 'IF(id IN ('.implode(',', array_map('intval', $identifiers)).'),NULL,HEX(`name`))'
+                    : "HEX(`{$column}`)";
+            }
+            $statement = $target->query('SELECT SHA2(JSON_ARRAY('.implode(',', $expressions)."),256) AS row_hash FROM `{$table}` ORDER BY row_hash");
+            $hash = hash_init('sha256');
+            while ($row = $statement->fetch(PDO::FETCH_NUM)) {
+                hash_update($hash, $row[0]."\n");
+                if (microtime(true) - $started > 120) {
+                    throw new RuntimeException('Public names projection deadline exceeded');
+                }
+            }
+            $statement->closeCursor();
+            $hashes[$table] = hash_final($hash);
+        }
+
+        return $hashes;
+    };
+    $before = $snapshot();
+    $update = $target->prepare('UPDATE users SET name=? WHERE id=?');
+    $changed = 0;
+    foreach ($names as $identifier => $name) {
+        $update->execute([$name, $identifier]);
+        $changed += $update->rowCount();
+    }
+    if ($snapshot() !== $before || (int) $target->query($disabled)->fetchColumn() !== 0) {
+        throw new RuntimeException('Projection changed protected target state');
+    }
+    $target->commit();
+
+    return ['eligible_public_contributors' => count($identifiers), 'changed_names' => $changed,
+        'source_writes' => 0, 'source_columns' => ['id', 'name'], 'all_other_fields_preserved' => true,
+        'accounts_disabled' => true, 'readiness_open' => true, 'elapsed_seconds' => round(microtime(true) - $started, 2)];
 }

@@ -364,7 +364,10 @@ def sanitized(connection):
         query(connection, "DELETE FROM " + identifier(name))
     query(connection, "DELETE FROM links WHERE status <> 'approved'")
     query(connection, "DELETE FROM newsletter_testimonials WHERE is_active = FALSE")
-    query(connection, "UPDATE users SET name=CONCAT('Preview reader ',id), "
+    query(connection, "UPDATE users SET name=CASE WHEN "
+          "EXISTS (SELECT 1 FROM posts WHERE submitted_by_user_id=users.id AND published=TRUE AND archived=FALSE) OR "
+          "EXISTS (SELECT 1 FROM links WHERE user_id=users.id AND status='approved') "
+          "THEN name ELSE CONCAT('Preview reader ',id) END, "
           "email=CONCAT('copy-user-',id,'@example.invalid'), "
           "password=CONCAT('copy-disabled:',HEX(RANDOM_BYTES(32))), remember_token=NULL, "
           "admin=FALSE, email_verified_at=NULL, twitter_handle=NULL")
@@ -385,7 +388,10 @@ def verify_sanitized(connection):
     checks = [
         "SELECT COUNT(*) FROM users WHERE password NOT LIKE 'copy-disabled:%' OR "
         "LENGTH(password)<>78 OR remember_token IS NOT NULL OR admin<>FALSE OR "
-        "email<>CONCAT('copy-user-',id,'@example.invalid') OR email_verified_at IS NOT NULL",
+        "email<>CONCAT('copy-user-',id,'@example.invalid') OR email_verified_at IS NOT NULL OR twitter_handle IS NOT NULL",
+        "SELECT COUNT(*) FROM users WHERE name<>CONCAT('Preview reader ',id) AND "
+        "NOT EXISTS (SELECT 1 FROM posts WHERE submitted_by_user_id=users.id AND published=TRUE AND archived=FALSE) AND "
+        "NOT EXISTS (SELECT 1 FROM links WHERE user_id=users.id AND status='approved')",
         "SELECT COUNT(*) FROM posts WHERE preview_secret NOT REGEXP '^[A-F0-9]{64}$'",
         "SELECT COUNT(*) FROM posts WHERE published=FALSE AND (text IS NOT NULL OR html IS NOT NULL OR embedding IS NOT NULL)",
         "SELECT COUNT(*) FROM links WHERE status<>'approved'",
