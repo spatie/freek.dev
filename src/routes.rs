@@ -1,8 +1,8 @@
 use laravel::{config::Config, routing::Routing};
 
 use crate::{
-    admin, auth, community, copy_preview, feeds, newsletter, pages, passwords, post_images, posts,
-    registration, response_cache, search, topics,
+    admin, auth, community, copy_preview, feeds, mcp, newsletter, pages, passwords, post_images,
+    posts, registration, response_cache, search, topics,
 };
 
 pub fn register(routing: &mut Routing, config: &Config) {
@@ -85,6 +85,7 @@ pub fn register(routing: &mut Routing, config: &Config) {
             .middleware(laravel::http::middleware::ValidateSignature);
     });
     routing.routes(move |route| {
+        mcp::routes(route);
         route
             .get("/", posts::index)
             .middleware(cache.clone())

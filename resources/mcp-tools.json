@@ -1,0 +1,473 @@
+[
+  {
+    "name": "list-posts",
+    "title": "List Posts Tool",
+    "description": "Find posts, including drafts and shared tweets. Filter by title search, published status, original content, or tag. Returns posts and pagination; use get-post for one ID. Check here before creating a post to avoid duplicates.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "search": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Match a substring in the post title."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "True for published posts, false for drafts and scheduled posts. Omit for both."
+        },
+        "original_content": {
+          "type": "boolean",
+          "description": "True for original articles, false for community links and tweets. Omit for both."
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Match a tag name."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Page number, starting at 1; defaults to 1."
+        },
+        "per_page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Posts per page, 1–50; defaults to 15."
+        }
+      }
+    },
+    "annotations": {
+      "title": "List Posts Tool",
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "get-post",
+    "title": "Get Post Tool",
+    "description": "Read a post by ID, including its Markdown, saved tweet, tags, publication status, and preview URL. Use list-posts to find IDs, and inspect the post before editing or deleting it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Post ID returned by list-posts or create-post."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "annotations": {
+      "title": "Get Post Tool",
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "create-post",
+    "title": "Create Post Tool",
+    "description": "Create a blog post, community link, or shared tweet. Returns the saved post and preview URL. Defaults to a draft; set published=true only when asked to publish. For a tweet, supply title and shared_tweet_url; X imports author/text automatically. Optional text is your Markdown commentary. If importing fails or X truncates a long tweet, supply shared_tweet_author and shared_tweet_text yourself. Creating again makes another post: use list-posts to check before retrying an uncertain result, or update-post to edit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Post title, including for shared tweets."
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Markdown body; required for regular posts. Optional commentary for a shared tweet; null removes that commentary."
+        },
+        "shared_tweet_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 255,
+          "description": "Original tweet URL, e.g. https://x.com/laravel_idea/status/2120086850107048073. Sets the post type to tweet. Changing it imports a fresh snapshot unless author and tweet text are supplied together. Null converts back to a regular post with a required non-empty text body."
+        },
+        "shared_tweet_author": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 255,
+          "description": "Original tweet author display name; omit to import from X."
+        },
+        "shared_tweet_text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 20000,
+          "description": "Original tweet plain text, preserving line breaks. Omit to import from X. Required together with shared_tweet_author to skip importing. Review long tweets because X may truncate them."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "True publishes immediately; false keeps unpublished. Defaults to false on creation; omitted on update preserves the current status."
+        },
+        "publish_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 8601 timestamp with timezone. With published=false, schedules automatic publication when due. Null leaves a draft unscheduled."
+        },
+        "original_content": {
+          "type": "boolean",
+          "description": "True for your own original articles; false for community links. Always false for shared tweets. Defaults to false."
+        },
+        "external_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 255,
+          "description": "Source URL for a community link, not the shared tweet URL."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "description": "Tag names. Replaces the complete tag list when supplied; [] clears tags. Omit to preserve existing tags. Shared tweets need no special tag."
+        },
+        "send_automated_tweet": {
+          "type": "boolean",
+          "description": "Opt in to promoting a regular post on X when published. Defaults to false. Shared tweet posts are never promoted."
+        },
+        "author_twitter_handle": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 255,
+          "description": "Source article author handle for attribution; not the saved tweet author."
+        },
+        "series_slug": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 255,
+          "description": "Existing series slug, or null to remove from a series."
+        }
+      },
+      "required": [
+        "title"
+      ]
+    },
+    "annotations": {
+      "title": "Create Post Tool",
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "update-post",
+    "title": "Update Post Tool",
+    "description": "Update an existing post by ID, returning the saved post and preview URL. Only send fields to change; omitted fields are preserved. Set text=null to remove tweet commentary. Changing shared_tweet_url imports the new tweet unless both snapshot fields are supplied. Set published=true only when asked to publish, or published=false with a future publish_date to schedule. Editing a published post changes the live site. Use get-post to inspect first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Post ID returned by list-posts, get-post, or create-post."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Post title, including for shared tweets."
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Markdown body; required for regular posts. Optional commentary for a shared tweet; null removes that commentary."
+        },
+        "shared_tweet_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 255,
+          "description": "Original tweet URL, e.g. https://x.com/laravel_idea/status/2120086850107048073. Sets the post type to tweet. Changing it imports a fresh snapshot unless author and tweet text are supplied together. Null converts back to a regular post with a required non-empty text body."
+        },
+        "shared_tweet_author": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 255,
+          "description": "Original tweet author display name; omit to import from X."
+        },
+        "shared_tweet_text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 20000,
+          "description": "Original tweet plain text, preserving line breaks. Omit to import from X. Required together with shared_tweet_author to skip importing. Review long tweets because X may truncate them."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "True publishes immediately; false keeps unpublished. Defaults to false on creation; omitted on update preserves the current status."
+        },
+        "publish_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 8601 timestamp with timezone. With published=false, schedules automatic publication when due. Null leaves a draft unscheduled."
+        },
+        "original_content": {
+          "type": "boolean",
+          "description": "True for your own original articles; false for community links. Always false for shared tweets. Defaults to false."
+        },
+        "external_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 255,
+          "description": "Source URL for a community link, not the shared tweet URL."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "description": "Tag names. Replaces the complete tag list when supplied; [] clears tags. Omit to preserve existing tags. Shared tweets need no special tag."
+        },
+        "send_automated_tweet": {
+          "type": "boolean",
+          "description": "Opt in to promoting a regular post on X when published. Defaults to false. Shared tweet posts are never promoted."
+        },
+        "author_twitter_handle": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 255,
+          "description": "Source article author handle for attribution; not the saved tweet author."
+        },
+        "series_slug": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 255,
+          "description": "Existing series slug, or null to remove from a series."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "annotations": {
+      "title": "Update Post Tool",
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "delete-post",
+    "title": "Delete Post Tool",
+    "description": "Permanently delete a post by ID. This cannot be undone. Inspect with get-post and confirm the intended deletion with the user first, then pass confirm=true. Returns the deleted ID; a repeated call reports that the ID no longer exists.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Post ID to permanently delete."
+        },
+        "confirm": {
+          "type": "boolean",
+          "enum": [
+            true
+          ],
+          "description": "True only after the user confirms deletion of this post."
+        }
+      },
+      "required": [
+        "id",
+        "confirm"
+      ]
+    },
+    "annotations": {
+      "title": "Delete Post Tool",
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "list-monitored-feeds",
+    "title": "List Monitored Feeds Tool",
+    "description": "Read the private blog and podcast monitoring sources, including baseline cutoff, last check, errors, and seen-item counts. Omit enabled to include disabled sources. Fetch feeds outside this tool; record-feed-check stores the results. Never publish this private list.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "True for active sources; omit for all sources."
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "blog",
+            "podcast"
+          ]
+        }
+      }
+    },
+    "annotations": {
+      "title": "List Monitored Feeds Tool",
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "save-monitored-feed",
+    "title": "Save Monitored Feed Tool",
+    "description": "Create or update a private monitoring source. Supply id to edit, including URL corrections; omit id to upsert by exact URL. Omitted fields on updates are preserved. Disable with enabled=false rather than deleting history. baseline_before is creation-only: import the original UTC baseline cutoff to suppress historical backlog. Otherwise the first successful record-feed-check silently initializes the baseline. Does not fetch the URL or publish anything.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Existing feed ID; omit to create or find by exact URL."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "Required for a new source."
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "HTTP(S) RSS or Atom URL. Required without id."
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "blog",
+            "podcast"
+          ],
+          "description": "Required for a new source."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Defaults to true on creation."
+        },
+        "baseline_before": {
+          "type": "string",
+          "description": "Creation-only ISO 8601 cutoff with timezone, e.g. 2026-01-02T09:00:00+00:00. Publication dates at or before this are already seen; omit for silent initialization on first success."
+        }
+      }
+    },
+    "annotations": {
+      "title": "Save Monitored Feed Tool",
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "list-seen-feed-items",
+    "title": "List Seen Feed Items Tool",
+    "description": "Read paginated already-seen item identities, URLs, titles, publication dates, and seen dates for one private source. The feed baseline also covers older history not individually stored. record-feed-check deduplicates fetched items against both the baseline and stored identities/URLs; there is no need to download all history before a check.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "feed_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "per_page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "feed_id"
+      ]
+    },
+    "annotations": {
+      "title": "List Seen Feed Items Tool",
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "record-feed-check",
+    "title": "Record Feed Check Tool",
+    "description": "Persist fetched RSS/Atom items as seen and return new_items to announce. Pass the original GUID/Atom ID (or link if absent), link and publication date, not modification date. Deduplicates by exact ID or URL per source and suppresses dates at/before its fixed baseline. First success without a baseline silently seeds all submitted items; empty successes do not initialize. Submit up to 500 items per call, newest batch first for initial seeding. On fetch failure send error instead of items; history and baseline are preserved. Repeating a successful call returns no new_items: inspect saved history if the result is uncertain. This tool neither fetches nor sends notifications.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "feed_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Fetch/parse failure. Omit items when sending an error."
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "properties": {
+              "identifier": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 4096
+              },
+              "published_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "ISO 8601 publication time with timezone, not modified time. Null if unavailable."
+              }
+            },
+            "required": [
+              "identifier",
+              "url"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Fetched items. [] records an empty successful fetch without establishing a baseline. Omit on error."
+        }
+      },
+      "required": [
+        "feed_id"
+      ]
+    },
+    "annotations": {
+      "title": "Record Feed Check Tool",
+      "destructiveHint": true
+    }
+  }
+]

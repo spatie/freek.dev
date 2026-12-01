@@ -33,6 +33,10 @@ mod fixture_reopen;
 pub mod fixtures;
 #[path = "http/controllers/health_endpoint.rs"]
 mod health_endpoint;
+#[path = "http/controllers/mcp.rs"]
+mod mcp;
+#[path = "services/mcp.rs"]
+mod mcp_tools;
 pub mod models;
 #[path = "services/newsletter.rs"]
 mod newsletter;

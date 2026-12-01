@@ -57,3 +57,9 @@ jobs:
         env:
           BLOG_TEST_MYSQL_URL: mysql://root@127.0.0.1/freek_migration_test_ci
         run: cargo test --all-features --locked --offline --test mysql -- --ignored
+      - name: Exercise MCP against the original PHP schema
+        env:
+          BLOG_TEST_MYSQL_URL: mysql://root@127.0.0.1/freek_migration_test_mcp
+        run: |
+          mysql --host=127.0.0.1 --user=root --execute='CREATE DATABASE freek_migration_test_mcp'
+          cargo test --all-features --locked --offline --test mcp -- --ignored
