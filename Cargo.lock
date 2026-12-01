@@ -4846,7 +4846,7 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-tags"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-tags-rust?rev=30df12785bbb5445b82436bb4de6efd177acb436#30df12785bbb5445b82436bb4de6efd177acb436"
+source = "git+https://github.com/spatie/laravel-tags-rust?rev=8132e95862af126546ad316c2eb1a145ec189b78#8132e95862af126546ad316c2eb1a145ec189b78"
 dependencies = [
  "laravel-rust",
  "serde",
