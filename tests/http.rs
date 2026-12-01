@@ -1275,6 +1275,70 @@ async fn shared_tweets_keep_escaped_snapshots_local_links_and_source_post_metada
 }
 
 #[tokio::test]
+async fn public_posts_credit_submitters_without_exposing_account_details() {
+    use freek_dev::models::User;
+
+    let app = app().await;
+    app.scope(async || {
+        User::query()
+            .filter(User::id.eq(1))
+            .update()
+            .twitter_handle("fixture_reader")
+            .await?;
+        Post::query()
+            .filter(Post::id.is_in([1_i64, 2]))
+            .update()
+            .submitted_by_user_id(1_i64)
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    for (path, credits) in [("/", 2), ("/1-article-1", 1), ("/2-article-2", 1)] {
+        let page = app.get(path).await;
+        page.assert_ok().assert_dont_see("reader@example.test");
+        let document = scraper::Html::parse_document(&page.text());
+        let anchors: Vec<_> = document
+            .select(
+                &scraper::Selector::parse(
+                    "article header p a[href='https://twitter.com/fixture_reader']",
+                )
+                .unwrap(),
+            )
+            .collect();
+        assert_eq!(anchors.len(), credits, "{path}");
+        assert!(
+            anchors
+                .iter()
+                .all(|anchor| anchor.text().collect::<String>() == "Fixture Reader")
+        );
+    }
+    app.scope(async || {
+        User::query()
+            .filter(User::id.eq(1))
+            .update()
+            .twitter_handle(None::<String>)
+            .await
+    })
+    .await
+    .unwrap();
+    let page = app.get("/2-article-2").await;
+    page.assert_ok().assert_dont_see("reader@example.test");
+    let document = scraper::Html::parse_document(&page.text());
+    let header = document
+        .select(&scraper::Selector::parse("article header p").unwrap())
+        .next()
+        .unwrap();
+    assert!(
+        header
+            .text()
+            .collect::<String>()
+            .contains("- submitted by Fixture Reader")
+    );
+    assert!(!header.html().contains("https://twitter.com/"));
+}
+
+#[tokio::test]
 async fn topics_count_only_visible_posts_and_use_the_php_morph_alias() {
     let app = app().await;
     app.get("/topics")

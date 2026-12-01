@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use laravel::http::{IntoResponse, Query, Request, Response, StatusCode};
 use laravel::prelude::OrAbort;
 use laravel::routing::Params;
@@ -6,7 +8,7 @@ use serde::Serialize;
 
 use crate::{
     content,
-    models::Post,
+    models::{Post, User},
     topics::{self, Topic},
 };
 
@@ -34,6 +36,13 @@ pub struct Article {
     published_at: Option<String>,
     is_tweet: bool,
     tweet: Option<Tweet>,
+    submitted_by: Option<Submitter>,
+}
+
+#[derive(Clone, Serialize)]
+struct Submitter {
+    name: String,
+    twitter_handle: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -46,7 +55,12 @@ struct Tweet {
 }
 
 impl Article {
-    fn new(post: Post, tags: Vec<Topic>, full: bool) -> laravel::Result<Self> {
+    fn new(
+        post: Post,
+        tags: Vec<Topic>,
+        submitted_by: Option<Submitter>,
+        full: bool,
+    ) -> laravel::Result<Self> {
         let theme = if tags.iter().any(|tag| tag.name == "laravel") {
             "#f16563"
         } else if tags.iter().any(|tag| tag.name == "php") {
@@ -130,6 +144,7 @@ impl Article {
             published_at,
             is_tweet,
             tweet,
+            submitted_by,
         })
     }
 }
@@ -137,11 +152,37 @@ impl Article {
 pub async fn articles(posts: Vec<Post>) -> laravel::Result<Vec<Article>> {
     let ids: Vec<i64> = posts.iter().map(|post| post.id).collect();
     let mut tags = topics::for_posts(&ids).await?;
+    let user_ids: Vec<i64> = posts
+        .iter()
+        .filter_map(|post| post.submitted_by_user_id)
+        .collect();
+    let submitters: HashMap<i64, Submitter> = if user_ids.is_empty() {
+        HashMap::new()
+    } else {
+        User::query()
+            .filter(User::id.is_in(&user_ids))
+            .get()
+            .await?
+            .into_iter()
+            .map(|user| {
+                (
+                    user.id,
+                    Submitter {
+                        name: user.name,
+                        twitter_handle: user.twitter_handle,
+                    },
+                )
+            })
+            .collect()
+    };
     posts
         .into_iter()
         .map(|post| {
             let post_tags = tags.remove(&post.id).unwrap_or_default();
-            Article::new(post, post_tags, false)
+            let submitter = post
+                .submitted_by_user_id
+                .and_then(|id| submitters.get(&id).cloned());
+            Article::new(post, post_tags, submitter, false)
         })
         .collect()
 }
@@ -308,7 +349,15 @@ async fn render(post: Post) -> laravel::Result<Response> {
     } else {
         crate::post_images::template(&post, &tags)?
     };
-    let article = Article::new(post, tags, true)?;
+    let submitter = if let Some(id) = post.submitted_by_user_id {
+        User::query().find(id).await?.map(|user| Submitter {
+            name: user.name,
+            twitter_handle: user.twitter_handle,
+        })
+    } else {
+        None
+    };
+    let article = Article::new(post, tags, submitter, true)?;
     let share_url = format!(
         "{}{}",
         laravel::config().app.url.trim_end_matches('/'),
