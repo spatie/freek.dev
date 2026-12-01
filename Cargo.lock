@@ -1288,11 +1288,12 @@ dependencies = [
  "spatie-laravel-missing-page-redirector",
  "spatie-laravel-responsecache",
  "spatie-laravel-schedule-monitor",
+ "spatie-laravel-tags",
+ "spatie-laravel-translatable",
  "spatie-mailcoach-sdk",
  "spatie-markdown",
  "spatie-site-search",
  "spatie-suspicious-login",
- "spatie-tags",
  "tokio",
  "url",
  "wiremock",
@@ -4505,6 +4506,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "spatie-laravel-tags"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-tags-rust?rev=adb49588ff1c0a68b1d1874a6be697493a7c5117#adb49588ff1c0a68b1d1874a6be697493a7c5117"
+dependencies = [
+ "laravel-rust",
+ "serde",
+ "serde_json",
+ "slug",
+ "spatie-laravel-translatable",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "spatie-laravel-translatable"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-translatable-rust?rev=f08b73a77b4bc330bcea25c2e04c11b29aab2e56#f08b73a77b4bc330bcea25c2e04c11b29aab2e56"
+dependencies = [
+ "laravel-rust",
+ "serde",
+ "serde_json",
+ "spatie-laravel-package-tools",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "spatie-mailcoach-sdk"
 version = "0.1.0"
 source = "git+https://github.com/spatie/laravel-mailcoach-sdk-rust?rev=f7fa51f4689132c258c2528b8b1fec882df6f1db#f7fa51f4689132c258c2528b8b1fec882df6f1db"
@@ -4561,30 +4587,6 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "uuid",
-]
-
-[[package]]
-name = "spatie-tags"
-version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-tags-rust?rev=24096bed415a798797d02968043591ab9884dcdd#24096bed415a798797d02968043591ab9884dcdd"
-dependencies = [
- "laravel-rust",
- "serde",
- "serde_json",
- "slug",
- "spatie-translatable",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "spatie-translatable"
-version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-translatable-rust?rev=5333346abe4217f5824d2f7d9a52b90833ca9c8e#5333346abe4217f5824d2f7d9a52b90833ca9c8e"
-dependencies = [
- "laravel-rust",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
 ]
 
 [[package]]

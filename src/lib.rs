@@ -105,9 +105,13 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
         .booted(|app| async move { copy_preview::validate(app.config()) })
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_providers(|providers| {
+            providers.add(spatie_translatable::service_provider());
             providers.add(spatie_suspicious_login::SuspiciousLogin::default());
             providers.add(spatie_mailcoach_sdk::MailcoachServiceProvider);
             providers.add(spatie_mailcoach_mailer::service_provider());
+        })
+        .with_events(|events, _| {
+            spatie_tags::listen::<models::Post>(events);
         })
         .with_services(|services| {
             services.singleton(|app| async move {

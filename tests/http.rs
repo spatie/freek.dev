@@ -1178,6 +1178,30 @@ async fn topics_count_only_visible_posts_and_use_the_php_morph_alias() {
         .await
         .assert_ok()
         .assert_dont_see("Browse by topic");
+    app.scope(async || {
+        let post = Post::find_or_fail(1).await?;
+        post.clone().delete().await?;
+        assert!(post.taggable().tags().get().await?.is_empty());
+        assert_eq!(
+            Post::find_or_fail(2)
+                .await?
+                .taggable()
+                .tags()
+                .get()
+                .await?
+                .len(),
+            2
+        );
+        assert!(Tags::new("en")?.find("php", None).await?.is_some());
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.get("/topics")
+        .await
+        .assert_ok()
+        .assert_dont_see("less-common")
+        .assert_see("more-common");
 }
 
 #[tokio::test]

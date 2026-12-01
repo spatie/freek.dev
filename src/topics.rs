@@ -41,7 +41,7 @@ pub async fn for_posts(ids: &[i64]) -> laravel::Result<HashMap<i64, Vec<Topic>>>
     if tag_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let tags: HashMap<i64, Topic> = Tags::ordered()
+    let tags: HashMap<i64, Topic> = Tags::<Tag>::ordered()
         .filter(Tag::id.is_in(&tag_ids))
         .get()
         .await?
@@ -68,7 +68,7 @@ async fn visible() -> laravel::Result<Vec<Topic>> {
     for row in counts {
         counts_by_id.insert(row.try_get::<i64>("tag_id")?, row.try_get::<i64>("count")?);
     }
-    let mut topics: Vec<Topic> = Tags::ordered()
+    let mut topics: Vec<Topic> = Tags::<Tag>::ordered()
         .get()
         .await?
         .into_iter()

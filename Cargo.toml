@@ -17,7 +17,8 @@ sha1 = "0.11"
 hex = "0.4"
 url = "2"
 spatie-markdown = { git = "https://github.com/spatie/laravel-markdown-rust", rev = "6e74330c654c7f4d90cef63e146f6ba5fb10b42f" }
-spatie-tags = { git = "https://github.com/spatie/laravel-tags-rust", rev = "24096bed415a798797d02968043591ab9884dcdd" }
+spatie-laravel-tags = { git = "https://github.com/spatie/laravel-tags-rust", rev = "adb49588ff1c0a68b1d1874a6be697493a7c5117" }
+spatie-laravel-translatable = { git = "https://github.com/spatie/laravel-translatable-rust", rev = "f08b73a77b4bc330bcea25c2e04c11b29aab2e56" }
 spatie-feed = { git = "https://github.com/spatie/laravel-feed-rust", rev = "453db64d22a8ed539514a20e674a880cdc659c59" }
 spatie-laravel-missing-page-redirector = { git = "https://github.com/spatie/laravel-missing-page-redirector-rust", rev = "2b8448ad4c8cffa35f1706fd98b76a2bb2469c18" }
 spatie-site-search = { git = "https://github.com/spatie/laravel-site-search-rust", rev = "52281a2ccf53ce2ebd558bdc5beb0b03b5f993b7", default-features = false, features = ["database-mysql", "database-sqlite"] }

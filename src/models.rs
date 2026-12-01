@@ -24,7 +24,9 @@ pub struct Post {
     pub preview_secret: String,
 }
 
-impl spatie_tags::HasTags for Post {}
+impl spatie_tags::HasTags for Post {
+    type Tag = spatie_tags::Tag;
+}
 
 impl Post {
     pub fn path(&self) -> String {
