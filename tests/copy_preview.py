@@ -501,6 +501,27 @@ class NativeFixtureReopenTests(unittest.TestCase):
         with fixture.connect() as connection:
             copy.query(connection, "UPDATE rust_copy_preview_state SET ready=FALSE")
             copy.query(connection, "INSERT INTO password_reset_tokens (email,token,created_at) VALUES ('synthetic-reset-one','not-a-token-one',NOW()),('unclassified-reset-two','not-a-token-two','2000-01-01')")
+            runtime = {
+                "password_reset_tokens": None,
+                "password_resets": "INSERT INTO password_resets (email,token) VALUES ('legacy-reset','not-a-token')",
+                "cache": "INSERT INTO cache VALUES ('php-rate-limit-counter','3',9999999999)",
+                "cache_locks": "INSERT INTO cache_locks VALUES ('php-lock','unknown-owner',9999999999)",
+                "response_cache": "INSERT INTO response_cache VALUES ('php-response','stale',1)",
+                "rust_cache": "INSERT INTO rust_cache VALUES ('native-rate-limit-counter','7',NOW()+INTERVAL 1 DAY)",
+                "rust_cache_locks": "INSERT INTO rust_cache_locks VALUES ('native-lock','unknown-owner',NOW()+INTERVAL 1 DAY)",
+                "sessions": "INSERT INTO sessions (id,payload,last_activity) VALUES ('php-session','opaque',1)",
+                "rust_sessions": "INSERT INTO rust_sessions (id,payload,last_activity) VALUES ('native-session','opaque',NOW())",
+                "failed_jobs": "INSERT INTO failed_jobs (uuid,connection,queue,payload,exception) VALUES ('php-failed','database','default','opaque','failed')",
+                "job_batches": "INSERT INTO job_batches (id,name,total_jobs,pending_jobs,failed_jobs,failed_job_ids,created_at) VALUES ('php-batch','pending',3,2,1,'[]',1)",
+                "rust_jobs": "INSERT INTO rust_jobs (queue,payload,available_at,created_at) VALUES ('default','opaque',NOW(),NOW())",
+                "rust_failed_jobs": "INSERT INTO rust_failed_jobs (job_id,connection,queue,payload,error,failed_at) VALUES ('native-failed','database','default','opaque','failed',NOW())",
+                "rust_job_batches": "INSERT INTO rust_job_batches (id,total_jobs,pending_jobs,failed_jobs,options,created_at) VALUES ('native-batch',5,4,1,'{}',NOW())",
+                "rust_job_batch_jobs": "INSERT INTO rust_job_batch_jobs VALUES ('native-batch','native-job','pending')",
+            }
+            for sql in runtime.values():
+                if sql:
+                    copy.query(connection, sql)
+            runtime_counts = {table: copy.query(connection, f"SELECT COUNT(*) FROM `{table}`") for table in runtime}
             baseline = copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id")
 
             def rejected(overrides=None, reason=None):
@@ -509,10 +530,11 @@ class NativeFixtureReopenTests(unittest.TestCase):
                 output = result.stdout.decode() + result.stderr.decode()
                 if reason:
                     self.assertIn(reason, output)
-                for private_value in ("real@example.invalid", "unknown_private_state", "sensitive_provenance", "unclassified-reset-two", "not-a-token-one"):
+                for private_value in ("real@example.invalid", "unknown_private_state", "sensitive_provenance", "unclassified-reset-two", "not-a-token-one", "unknown-owner", "opaque"):
                     self.assertNotIn(private_value, output)
                 self.assertEqual(copy.query(connection, "SELECT ready FROM rust_copy_preview_state"), ((0,),))
-                self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM password_reset_tokens"), ((2,),))
+                for table, count in runtime_counts.items():
+                    self.assertEqual(copy.query(connection, f"SELECT COUNT(*) FROM `{table}`"), count, table)
                 self.assertEqual(copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id"), baseline)
 
             rejected({"APP_URL": "https://freek.dev"})
@@ -521,7 +543,6 @@ class NativeFixtureReopenTests(unittest.TestCase):
             for change, undo, reason in [
                 ("INSERT INTO rust_copy_transfers VALUES ('partial-fixture-transfer')", "DELETE FROM rust_copy_transfers", "Copy ledger is not empty"),
                 ("INSERT INTO users (id,name,email,password) VALUES (1,'Not a fixture','real@example.invalid','private')", "DELETE FROM users", "Required-empty fixture table rejected: users"),
-                ("INSERT INTO password_resets (email,token) VALUES ('legacy-auth-sentinel','not-a-token')", "DELETE FROM password_resets", "Required-empty fixture table rejected: password_resets"),
                 ("UPDATE posts SET html='<p>Real or ambiguous content</p>' WHERE id=1", None, "Synthetic post provenance differs"),
                 ("DELETE FROM migrations WHERE migration='2026_12_01_000008_upgrade_native_search'", None, "Migration inventory differs"),
                 ("CREATE TABLE unknown_private_state (id INT PRIMARY KEY)", "DROP TABLE unknown_private_state", "unrecognized table count 1"),
@@ -536,9 +557,8 @@ class NativeFixtureReopenTests(unittest.TestCase):
                     if change.startswith("UPDATE posts"):
                         baseline = copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id")
                     rejected(reason=reason)
-                    for table in ("users", "password_resets"):
-                        if change.startswith("INSERT INTO " + table + " "):
-                            self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM " + table), ((1,),))
+                    if change.startswith("INSERT INTO users "):
+                        self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM users"), ((1,),))
                     baseline = current
                     if undo:
                         copy.query(actor, undo)
@@ -551,7 +571,7 @@ class NativeFixtureReopenTests(unittest.TestCase):
                 rejected(reason="Database/configuration operation failed at the last reported check")
             finally:
                 copy.query(connection, "ALTER TABLE migrations CHANGE sensitive_provenance migration VARCHAR(255) NOT NULL")
-            # Fail after reset-token deletion, proving the surrounding transaction restores it.
+            # Fail after runtime deletion, proving every runtime category is rolled back.
             copy.query(connection, "ALTER TABLE posts ADD CONSTRAINT fixture_secret_length CHECK (CHAR_LENGTH(preview_secret)<64)")
             try:
                 rejected(reason="Database/configuration operation failed at the last reported check")
@@ -564,7 +584,6 @@ class NativeFixtureReopenTests(unittest.TestCase):
                     rejected()
                 finally:
                     copy.query(connection, "SELECT RELEASE_LOCK(%s)", (lock,))
-            copy.query(connection, "INSERT INTO rust_cache (`key`,value,expiration) VALUES ('fixture-stale-cache','stale',NOW())")
             copy.query(connection, "CREATE TABLE suspicious_login_attempts_v1 (id INT PRIMARY KEY)")
             copy.query(connection, "INSERT INTO suspicious_login_attempts_v1 VALUES (1)")
             rejected()
@@ -574,8 +593,8 @@ class NativeFixtureReopenTests(unittest.TestCase):
             self.assertEqual(copy.query(connection, "SELECT ready FROM rust_copy_preview_state"), ((1,),))
             self.assertEqual(copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id"), baseline)
             self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM posts WHERE preview_secret REGEXP '^[A-F0-9]{64}$'"), ((3,),))
-            self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM rust_cache"), ((0,),))
-            self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM password_reset_tokens"), ((0,),))
+            for table in runtime:
+                self.assertEqual(copy.query(connection, f"SELECT COUNT(*) FROM `{table}`"), ((0,),), table)
             self.assertIn("reset-token rows awaiting approved sanitation=2; readiness=false", result.stdout.decode() + result.stderr.decode())
             self.assertIn("reset tokens removed=2; reset tokens remaining=0; readiness=true", result.stdout.decode() + result.stderr.decode())
             self.assertNotEqual(command("fixtures:reopen-preview").returncode, 0, "Already-open state is not a force-reopen path")

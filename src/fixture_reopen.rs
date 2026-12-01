@@ -8,6 +8,26 @@ const APP_URL: &str = "https://freek-dev-rust-private-blog-checkpoint-rw3phi.lar
 const DATABASE: &str = "freek_migration_test_cloud";
 const CLUSTER: &str = "db-a35a0020-6b68-4cf9-8516-c3ce3350cc03";
 const TABLES: &str = "ads cache cache_locks failed_jobs job_batches links login_attempts media migrations monitored_feeds monitored_scheduled_task_log_items monitored_scheduled_tasks newsletter_campaigns newsletter_testimonials password_reset_tokens password_resets personal_access_tokens posts redirects response_cache seen_feed_items sessions site_search_configs site_search_documents taggables tags talks users videos webhook_calls rust_cache rust_cache_locks rust_jobs rust_failed_jobs rust_job_batches rust_job_batch_jobs rust_sessions rust_monitored_scheduled_tasks rust_monitored_scheduled_task_log_items suspicious_login_attempts site_search_pages site_search_terms site_search_metadata site_search_fulltext rust_copy_preview_state rust_copy_transfers";
+// Source DDL owns the PHP tables; native migrations 000000/000001/000003 own their
+// Rust counterparts. Both rate limiters keep counters in their cache store, not login history.
+// Durable accounts, API tokens, security history, schedule definitions and content are not runtime.
+const RUNTIME_TABLES: [&str; 15] = [
+    "cache",
+    "cache_locks",
+    "response_cache",
+    "rust_cache",
+    "rust_cache_locks",
+    "sessions",
+    "rust_sessions",
+    "failed_jobs",
+    "job_batches",
+    "rust_job_batch_jobs",
+    "rust_jobs",
+    "rust_failed_jobs",
+    "rust_job_batches",
+    "password_resets",
+    "password_reset_tokens",
+];
 const MIGRATIONS: [&str; 9] = [
     "2026_11_30_000000_create_rust_sessions",
     "2026_11_30_000001_create_rust_queues",
@@ -48,7 +68,7 @@ pub async fn reopen(console: &mut Console) -> laravel::Result<()> {
         );
         laravel::Error::msg(format!("Fixture preview remains closed: {reason}"))
     })?;
-    console.info("Verified existing synthetic fixtures, empty copy ledger, idle restore locks and native migrations; sanitized fixture secrets/caches and atomically reopened the isolated preview. No fixtures reset or reseeded.");
+    console.info("Verified existing synthetic fixtures, empty copy ledger, idle restore locks and native migrations; sanitized fixture secrets/runtime state and atomically reopened the isolated preview. No fixtures reset or reseeded.");
     Ok(())
 }
 
@@ -131,20 +151,14 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
     console.info(format!(
         "Isolated reset-token rows awaiting approved sanitation={pending_reset_tokens}; readiness=false."
     ));
-    console.info("Checking required-empty authentication, queue and other content tables.");
+    console.info("Checking required-empty accounts, durable authentication/history and other content tables.");
     for table in &tables {
-        if matches!(
-            table.as_str(),
-            "posts"
-                | "tags"
-                | "taggables"
-                | "migrations"
-                | "rust_copy_preview_state"
-                | "password_reset_tokens"
-                | "cache"
-                | "response_cache"
-                | "rust_cache"
-        ) {
+        if RUNTIME_TABLES.contains(&table.as_str())
+            || matches!(
+                table.as_str(),
+                "posts" | "tags" | "taggables" | "migrations" | "rust_copy_preview_state"
+            )
+        {
             continue;
         }
         // The table name comes only from the exact, compile-time inventory above.
@@ -186,34 +200,30 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
             "Native schema upgrade missing",
         )?;
     }
-    // Reset-token deletion is explicitly approved for this isolated target regardless of provenance.
-    // All other fixture, schema and ownership gates must pass before any sanitation writes.
-    let reset_tokens = tx
-        .query("DELETE FROM password_reset_tokens")
-        .delete()
-        .await?;
-    require(
-        tx.query("SELECT COUNT(*) FROM password_reset_tokens")
-            .scalar::<i64>()
-            .await?
-            == Some(0),
-        "Reset-token sanitation failed",
-    )?;
-    tx.query("UPDATE posts SET preview_secret=UPPER(SHA2(RANDOM_BYTES(32),256))")
-        .update()
-        .await?;
-    for table in ["cache", "response_cache", "rust_cache"] {
-        tx.query(AssertSqlSafe(format!("DELETE FROM `{table}`")))
+    // Only this finite runtime inventory is disposable, after all fixture and ownership gates.
+    // DELETE (not TRUNCATE) keeps every removal atomic with secret rotation and readiness.
+    let mut reset_tokens = 0;
+    let mut runtime_counts = Vec::new();
+    for table in RUNTIME_TABLES {
+        let removed = tx
+            .query(AssertSqlSafe(format!("DELETE FROM `{table}`")))
             .delete()
             .await?;
+        if table == "password_reset_tokens" {
+            reset_tokens = removed;
+        }
+        runtime_counts.push(format!("{table}={removed}"));
         require(
             tx.query(AssertSqlSafe(format!("SELECT COUNT(*) FROM `{table}`")))
                 .scalar::<i64>()
                 .await?
                 == Some(0),
-            "Cache sanitation failed",
+            "Runtime sanitation failed",
         )?;
     }
+    tx.query("UPDATE posts SET preview_secret=UPPER(SHA2(RANDOM_BYTES(32),256))")
+        .update()
+        .await?;
     require(
         tx.query("SELECT COUNT(*) FROM posts WHERE preview_secret NOT REGEXP '^[A-F0-9]{64}$'")
             .scalar::<i64>()
@@ -226,6 +236,10 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
         .update()
         .await?;
     tx.commit().await?;
+    console.info(format!(
+        "Committed isolated runtime rows removed: {}.",
+        runtime_counts.join(", ")
+    ));
     console.info(format!(
         "Committed isolated preview sanitation: reset tokens removed={reset_tokens}; reset tokens remaining=0; readiness=true."
     ));
