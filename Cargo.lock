@@ -1338,8 +1338,8 @@ dependencies = [
  "sha1 0.11.0",
  "sha2 0.11.3",
  "spatie-crawler",
- "spatie-feed",
  "spatie-laravel-analytics",
+ "spatie-laravel-feed",
  "spatie-laravel-honeypot",
  "spatie-laravel-mailcoach-mailer",
  "spatie-laravel-missing-page-redirector",
@@ -4662,17 +4662,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "spatie-feed"
-version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-feed-rust?rev=453db64d22a8ed539514a20e674a880cdc659c59#453db64d22a8ed539514a20e674a880cdc659c59"
-dependencies = [
- "laravel-rust",
- "serde_json",
- "thiserror 2.0.21",
- "url",
-]
-
-[[package]]
 name = "spatie-laravel-analytics"
 version = "0.1.0"
 source = "git+https://github.com/spatie/laravel-analytics-rust?rev=743080cd65dc09da63c1fc254c6ed5459be64216#743080cd65dc09da63c1fc254c6ed5459be64216"
@@ -4686,6 +4675,17 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "spatie-laravel-feed"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-feed-rust?rev=92db5475346b7fb3a32a20ac6b9309c0ecf16dfb#92db5475346b7fb3a32a20ac6b9309c0ecf16dfb"
+dependencies = [
+ "laravel-rust",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]
@@ -4759,7 +4759,7 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-responsecache"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-responsecache-rust?rev=b0fe729e2761c40575bc073c710ea421bc7387e5#b0fe729e2761c40575bc073c710ea421bc7387e5"
+source = "git+https://github.com/spatie/laravel-responsecache-rust?rev=51911957902d0cda567146eefa201fda8f35c92b#51911957902d0cda567146eefa201fda8f35c92b"
 dependencies = [
  "axum",
  "clap",
