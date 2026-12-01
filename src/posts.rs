@@ -24,6 +24,7 @@ pub struct Article {
     html: String,
     original: bool,
     date: String,
+    search_date: String,
     external_url: Option<String>,
     external_host: Option<String>,
     tags: Vec<Topic>,
@@ -98,6 +99,10 @@ impl Article {
             .map(|date| date.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string());
         Ok(Self {
             path: post.path(),
+            search_date: post
+                .publish_date
+                .map(|date| date.strftime("%b %-d, %Y").to_string())
+                .unwrap_or_default(),
             date: post
                 .publish_date
                 .map(|date| {

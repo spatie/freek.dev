@@ -1,14 +1,14 @@
 {% extends 'blog::layout' %}
-{% block title %}Login - Freek.dev{% endblock %}
+{% block title %}Log in - Freek.dev{% endblock %}
+{% block sidebar_top %}<div class="text-[13px] leading-relaxed text-gray-500 space-y-3"><p>Log in to submit links to the <a href="/community" class="underline hover:text-black">community section</a>.</p><p>Share blog posts, tutorials, and videos with the Laravel and PHP community.</p></div>{% endblock %}
 {% block content %}
-<h1 class="text-3xl font-extrabold mb-8">Login</h1>
-<form method="post" action="/login" class="max-w-sm">
+<h2 class="text-xl font-bold mb-6">Log in</h2>
+<form method="post" action="/login" class="public-form max-w-sm">
   {{ csrf_field() }}
   {% if errors %}<div role="alert" class="mb-6 text-red-800">{% for field, messages in errors|items %}{% for message in messages %}<p>{{ message }}</p>{% endfor %}{% endfor %}</div>{% endif %}
-  <div class="mb-5"><label for="email" class="block text-sm font-medium mb-1.5">Email address</label><input id="email" name="email" type="email" autocomplete="username" required value="{{ old('email', '') }}"></div>
+  <div class="mb-5"><label for="email" class="block text-sm font-medium mb-1.5">E-mail</label><input id="email" name="email" type="email" autocomplete="username" required value="{{ old('email', '') }}"></div>
   <div class="mb-5"><label for="password" class="block text-sm font-medium mb-1.5">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
-  <label class="flex items-center gap-2 mb-5"><input type="checkbox" name="remember" value="true"> Remember me</label>
-  <button class="button" type="submit">Login</button>
-  <a class="link text-sm ml-3" href="/password/reset">Forgot your password?</a>
+  <div class="mb-5"><label class="flex items-center gap-2"><input type="checkbox" name="remember" value="true" {% if old('remember') %}checked{% endif %}><span class="text-sm text-gray-600">Remember me</span></label></div>
+  <div class="flex items-center gap-4"><button class="button" type="submit">Log in</button><div class="text-sm text-gray-500 space-x-3"><a class="hover:text-black transition-colors" href="/password/reset">Forgot password?</a><a class="hover:text-black transition-colors" href="/register">Register</a></div></div>
 </form>
 {% endblock %}

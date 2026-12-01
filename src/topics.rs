@@ -108,23 +108,59 @@ pub async fn top() -> laravel::Result<Vec<Topic>> {
 }
 
 pub async fn index() -> laravel::Result<View> {
-    let topics = visible().await?;
-    Ok(view("blog::topics", data! { topics }))
+    let mut topics = visible().await?;
+    topics.retain(|topic| topic.count > 20);
+    topics.sort_by_key(|topic| std::cmp::Reverse(topic.count));
+    let topics: Vec<_> = topics.into_iter().map(|topic| {
+        let digits = topic.count.to_string();
+        let formatted_count: String = digits.chars().enumerate().flat_map(|(index, digit)| {
+            let separator = index > 0 && (digits.len() - index).is_multiple_of(3);
+            separator.then_some(' ').into_iter().chain(std::iter::once(digit))
+        }).collect();
+        serde_json::json!({"name": topic.name, "slug": topic.slug, "count": topic.count, "formatted_count": formatted_count})
+    }).collect();
+    Ok(view("blog::topics", data! { topics, path => "/topics" }))
 }
 
-pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
+pub async fn show(
+    Params(slug): Params<String>,
+    Query(query): Query<posts::Listing>,
+    request: Request,
+) -> laravel::Result<View> {
     let tag = Tags::new("en")?.find(&slug, None).await?.or_abort(404)?;
-    let posts = Post::query()
+    let page = query.page.unwrap_or(1).clamp(1, 100_000);
+    let tagged = request.path().starts_with("/tags/");
+    let id = tag.id;
+    let morph = "App\\Models\\Post";
+    let counts = db::query!("SELECT COUNT(*) AS total, COUNT(CASE WHEN posts.original_content = TRUE THEN 1 END) AS originals FROM posts JOIN taggables ON posts.id = taggables.taggable_id WHERE taggables.tag_id = {id} AND taggables.taggable_type = {morph} AND posts.published = TRUE AND posts.archived = FALSE").select().await?;
+    let total_count = counts[0].try_get::<i64>("total")?;
+    let original_count = counts[0].try_get::<i64>("originals")?;
+    let mut records = Post::query()
         .with_any_tags(&[tag.id])
         .filter(Post::published.eq(true))
         .filter(Post::archived.eq(false))
         .order_by(Post::publish_date.desc())
         .order_by(Post::id.desc())
+        .offset(u64::from(page - 1) * 20)
+        .limit(21)
         .get()
         .await?;
-    let posts = posts::articles(posts).await?;
+    let has_more = records.len() > 20;
+    records.truncate(20);
+    let posts = posts::articles(records).await?;
+    let mut related_topics = Vec::new();
+    if !tagged {
+        let id = tag.id;
+        let morph = "App\\Models\\Post";
+        let rows = db::query!("SELECT t1.tag_id, COUNT(*) AS overlap_count FROM taggables t1 JOIN taggables t2 ON t1.taggable_id = t2.taggable_id WHERE t2.tag_id = {id} AND t1.tag_id != {id} AND t1.taggable_type = {morph} AND t2.taggable_type = {morph} GROUP BY t1.tag_id ORDER BY overlap_count DESC LIMIT 5").select().await?;
+        for row in rows {
+            if let Some(related) = Tag::query().find(row.try_get::<i64>("tag_id")?).await? {
+                related_topics.push(Topic::from(related));
+            }
+        }
+    }
     Ok(view(
         "blog::home",
-        data! { posts, title => tag.name.0["en"], page => 1, has_more => false, originals => false, path => "/topics" },
+        data! { posts, topic => Topic::from(tag), page, has_more, originals => false, tagged, related_topics, total_count, original_count, path => if tagged { "/tags" } else { "/topics" } },
     ))
 }

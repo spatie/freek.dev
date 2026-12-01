@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ 'Page not found' if code == 404 else ('Be right back' if code == 503 else 'Server error') }} - Freek Van der Herten's blog on Laravel, PHP and AI</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/build/app.css">
+  <link rel="preload" as="style" data-font-stylesheet href="https://cloud.typography.com/6194432/6581412/css/fonts.css">
+  <script type="module" src="/build/app.js"></script>
+</head>
+<body>
+<div class="max-w-5xl mx-auto min-h-screen flex items-center pb-16">
+  <div class="md:flex items-end">
+    <div class="mb-4 md:mb-0"><img src="/images/404.webp" width="673" height="371" alt="‘Computer says no’ woman from Little Britain"></div>
+    <div class="font-sans text-black leading-none text-center md:text-left">
+      <h1 class="text-5xl font-extrabold mb-2">{{ code }}</h1>
+      <p class="text-xl text-gray-700">Computer says no. {% if code == 404 %}<a href="/" class="link">Go home</a>{% endif %}</p>
+      {% if code == 404 %}<p class="mt-4 text-base text-gray-600 leading-normal">Looking for a specific post? <a href="/search" class="link">Search the blog</a> or <a href="/archive" class="link">browse the archive</a>.</p>{% endif %}
+    </div>
+  </div>
+</div>
+</body>
+</html>

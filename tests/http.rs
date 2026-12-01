@@ -25,6 +25,7 @@ async fn configured_app(
             config.app.url = "http://localhost".into();
             config.app.key = Some("base64:eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=".into());
             config.session.driver = laravel::config::session::Driver::Memory;
+            config.cache.default = "memory".into();
             let mut connection = ConnectionConfig::new("sqlite::memory:");
             connection.max_connections = 1;
             config.database.default = "test".into();
@@ -33,6 +34,33 @@ async fn configured_app(
         })
         .create();
     app.scope(async || {
+        let connection = laravel::db::default_connection()?;
+        connection
+            .schema()
+            .create("ads", |table| {
+                table.id();
+                table.string("display_on_url").nullable();
+                table.text("text");
+                table.text("html").nullable();
+                table.date("starts_at");
+                table.date("ends_at");
+                table.timestamps();
+            })
+            .await?;
+        connection
+            .schema()
+            .create("newsletter_testimonials", |table| {
+                table.id();
+                table.string("author_name");
+                table.string("author_title").nullable();
+                table.string("author_url").nullable();
+                table.string("avatar_url").nullable();
+                table.text("text");
+                table.boolean("is_active").default(true);
+                table.integer("sort_order").default(0);
+                table.timestamps();
+            })
+            .await?;
         laravel::db::default_connection()?
             .schema()
             .create("posts", |table| {
@@ -1252,8 +1280,7 @@ async fn topics_count_only_visible_posts_and_use_the_php_morph_alias() {
     app.get("/topics")
         .await
         .assert_ok()
-        .assert_see("php")
-        .assert_see("1 posts");
+        .assert_dont_see_html("href=\"/topics/php\"");
     for path in ["/topics/php", "/tags/php"] {
         app.get(path)
             .await
@@ -1331,7 +1358,95 @@ async fn topics_count_only_visible_posts_and_use_the_php_morph_alias() {
         .await
         .assert_ok()
         .assert_dont_see("less-common")
-        .assert_see("more-common");
+        .assert_dont_see("more-common");
+}
+
+#[tokio::test]
+async fn topics_directory_requires_more_than_twenty_and_paginates_visible_posts() {
+    let app = app().await;
+    app.scope(async || {
+        let tags = Tags::new("en")?;
+        for id in 10..31 {
+            let post = create!(Post {
+                id,
+                title: format!("Topic article {id}"),
+                slug: format!("topic-{id}"),
+                html: "<p>Topic excerpt</p>",
+                published: true,
+                archived: false,
+                original_content: id == 30,
+                publish_date: "2026-06-01T10:00:00".parse::<laravel::time::civil::DateTime>()?,
+                preview_secret: "fixture-topic-preview",
+            })
+            .await?;
+            let names = if id == 30 {
+                vec!["over-boundary"]
+            } else {
+                vec!["at-boundary", "over-boundary"]
+            };
+            post.taggable().sync_names(&tags, &names, None).await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.get("/topics")
+        .await
+        .assert_ok()
+        .assert_see_html("href=\"/topics/over-boundary\"")
+        .assert_see("21 posts")
+        .assert_dont_see_html("href=\"/topics/at-boundary\"");
+    app.get("/topics/over-boundary")
+        .await
+        .assert_ok()
+        .assert_see("1 article and 20 curated links")
+        .assert_see("Topic article 30")
+        .assert_dont_see("Topic article 10");
+    app.get("/topics/over-boundary?page=2")
+        .await
+        .assert_ok()
+        .assert_see("Topic article 10")
+        .assert_dont_see("Topic article 30");
+}
+
+#[tokio::test]
+async fn public_pages_select_current_ads_and_active_testimonials() {
+    let app = app().await;
+    app.scope(async || {
+        let today = laravel::time::Timestamp::now().to_zoned_datetime(laravel::time::tz::TimeZone::get("Europe/Brussels")?).date().to_string();
+        let start = format!("{today} 23:59:59");
+        laravel::db::query!("INSERT INTO ads (display_on_url, text, html, starts_at, ends_at) VALUES ('', '', '<p>Sitewide sponsor</p>', {start}, {today}), ('about', '', '<p>About sponsor</p>', {start}, {today}), ('legal', '', '<p>Expired sponsor</p>', '2001-01-01', '2001-01-02')").insert().await?;
+        laravel::db::query!("INSERT INTO newsletter_testimonials (author_name, text, is_active) VALUES ('Active reader', 'Useful newsletter', TRUE), ('Hidden reader', 'Pending approval', FALSE)").insert().await?;
+        Ok::<_, laravel::Error>(())
+    }).await.unwrap();
+    app.get("/about")
+        .await
+        .assert_ok()
+        .assert_see("About sponsor")
+        .assert_dont_see("Sitewide sponsor");
+    app.get("/legal")
+        .await
+        .assert_ok()
+        .assert_see("Sitewide sponsor")
+        .assert_dont_see("Expired sponsor");
+    app.get("/about")
+        .await
+        .assert_ok()
+        .assert_see("Useful newsletter")
+        .assert_see("Active reader")
+        .assert_dont_see("Hidden reader");
+    app.get("/newsletter/like")
+        .await
+        .assert_ok()
+        .assert_see("Thanks for reading and liking");
+    app.get("/newsletter/recommend")
+        .await
+        .assert_ok()
+        .assert_see("Recommend this newsletter");
+    app.get("/page-that-does-not-exist")
+        .await
+        .assert_not_found()
+        .assert_see("Computer says no");
 }
 
 #[tokio::test]

@@ -169,6 +169,7 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 middleware.append(copy_preview::ReadOnlyCopy);
             }
             middleware.append(redirects::LegacyRedirects);
+            middleware.append(pages::PublicPresentation);
             middleware.web(|web| {
                 web.append(spatie_suspicious_login::DeviceCookie);
             });
@@ -188,6 +189,18 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
         })
         .with_views(|views, _| {
             views.namespace("blog", laravel::embed!("resources/views"));
+        })
+        .with_errors(|errors, _| {
+            errors.respond(|response, _, request| {
+                let code = response.status().as_u16();
+                if request.expects_json() || !matches!(code, 404 | 500 | 503) {
+                    return response;
+                }
+                match laravel::view::view("blog::error", laravel::view::data! { code }).render() {
+                    Ok(html) => laravel::http::Response::new(html).with_status(code),
+                    Err(_) => response,
+                }
+            });
         })
         .with_auth(|auth, _| {
             auth.session::<laravel::model::Users<models::User>>()
@@ -317,6 +330,8 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                     "/newsletter/confirmed",
                     "/newsletter/already-subscribed",
                     "/newsletter/dislike",
+                    "/newsletter/like",
+                    "/newsletter/recommend",
                     "/newsletter/recommend/thanks",
                 ] {
                     route.get(path, newsletter::status);

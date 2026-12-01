@@ -1,0 +1,3 @@
+{% if related_topics|default([]) %}
+<div class="flex flex-wrap gap-1.5">{% for related in related_topics %}<a href="/topics/{{ related.slug }}" class="bg-gray-50 rounded-md px-2.5 py-1 text-[13px] text-gray-500 hover:bg-gray-100 hover:text-black transition-colors">{{ related.name }}</a>{% endfor %}</div>
+{% endif %}

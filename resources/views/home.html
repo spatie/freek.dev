@@ -1,6 +1,10 @@
 {% extends 'blog::layout' %}
 {% block content %}
-{% if originals %}<div class="originals"><p class="text-[16px] leading-normal text-gray-500 mb-5">In this section you can read posts I've written myself.</p>{% elif title|default('') %}<h1 class="text-3xl font-extrabold mb-12">{{ title }}</h1>{% endif %}
+{% if originals %}<div class="originals"><p class="text-[16px] leading-normal text-gray-500 mb-5">In this section you can read posts I've written myself.</p>{% elif topic|default(none) %}
+{% if tagged %}<p class="min-[1140px]:hidden text-sm text-gray-500 mb-8">Posts tagged with <strong class="text-gray-500">{{ topic.name }}</strong></p>{% else %}
+<div class="mb-8"><h2 class="text-2xl md:text-3xl font-extrabold mb-2">{{ topic.name }}</h2><p class="text-gray-500 mb-3">All my posts about {{ topic.name }}.</p>{% include 'blog::related-topics' %}</div>
+{% endif %}
+{% endif %}
 {% for post in posts %}
 {% if loop.index0 == 2 %}<div class="mb-12 md:mb-24 md:-mt-4">{% include 'blog::newsletter-block' %}</div>{% endif %}
 <article class="mb-12 md:mb-24{% if not post.original and not post.tweet %} opacity-80{% endif %}">
@@ -10,12 +14,16 @@
     {% if not post.is_tweet %}<p class="mt-6 post-read-more"><a href="{{ post.external_url or post.path }}"{% if post.external_url %} target="_blank" rel="noopener noreferrer"{% endif %}>Read more</a>{% if post.external_url %} <span class="text-xs text-gray-700">[{{ post.external_host }}]</span>{% endif %}</p>{% endif %}
   </div>
 </article>
-{% else %}<p>No posts have been published yet.</p>{% endfor %}
-<nav aria-label="Pagination" class="flex justify-between mb-12">
-{% if page > 1 %}<a href="?page={{ page - 1 }}" rel="prev">← Newer posts</a>{% endif %}
-{% if has_more %}<a href="?page={{ page + 1 }}" rel="next">Older posts →</a>{% endif %}
-</nav>
+{% endfor %}
+{% include 'blog::pagination' %}
 {% if originals %}</div>{% endif %}
+{% endblock %}
+{% block sidebar_top %}
+{% if topic|default(none) %}
+{% if tagged %}<p class="text-[13px] leading-relaxed text-gray-500">All posts tagged with <strong class="text-gray-500">{{ topic.name }}</strong>.</p>{% else %}
+<div class="space-y-4"><p class="text-[13px] leading-relaxed text-gray-500">{{ original_count }} {{ 'article' if original_count == 1 else 'articles' }} and {{ total_count - original_count }} curated {{ 'link' if total_count - original_count == 1 else 'links' }} about <strong class="text-gray-500">{{ topic.name }}</strong>.</p>{% if related_topics %}<div><p class="text-[12px] font-medium uppercase tracking-widest text-gray-500 mb-2">Related topics</p>{% include 'blog::related-topics' %}</div>{% endif %}</div>
+{% endif %}
+{% endif %}
 {% endblock %}
 {% block sidebar %}
 {% if top_topics|default([]) %}
