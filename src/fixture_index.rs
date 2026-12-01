@@ -98,7 +98,7 @@ async fn fetch_posts(fetcher: &impl Fetcher) -> laravel::Result<Vec<Hit>> {
     let config =
         SearchConfig::new(APP_URL)?.strip_title_suffixes([" - Freek Van der Herten's blog"]);
     let mut pages = Vec::new();
-    for (id, title, _, html) in crate::fixtures::CLOUD_POSTS {
+    for (id, title, original, html) in crate::fixtures::CLOUD_POSTS {
         let url = url::Url::parse(&format!("{APP_URL}/{id}-fixture-{id}"))?;
         let response = fetcher
             .fetch(FetchRequest {
@@ -123,10 +123,15 @@ async fn fetch_posts(fetcher: &impl Fetcher) -> laravel::Result<Vec<Hit>> {
         // Explicit internal indexing of these three URLs only. Do not modify the served robots
         // headers, discover links, load assets/scripts, or run the general crawl pipeline.
         let document = DefaultIndexer.html(url.as_str(), &body, &config)?;
+        let heading = if original {
+            format!("{title} original")
+        } else {
+            title.to_owned()
+        };
         require(
             document.url == url.as_str()
                 && document.title == title
-                && document.h1.as_deref() == Some(title),
+                && document.h1.as_deref() == Some(heading.as_str()),
             "Served fixture identity differs",
         )?;
         pages.push(Hit {
@@ -175,7 +180,7 @@ async fn snapshot(
 mod tests {
     use super::*;
     use laravel::config::database::ConnectionConfig;
-    use laravel::testing::MakesConsoleRequests;
+    use laravel::testing::{MakesConsoleRequests, MakesHttpRequests};
     use spatie_crawler::{FakeFetcher, FakeResponse};
 
     #[laravel::console::command("test:fixture-index")]
@@ -186,9 +191,14 @@ mod tests {
 
     fn responses(bad_response: bool) -> FakeFetcher {
         let mut fetcher = FakeFetcher::new();
-        for (id, title, _, html) in crate::fixtures::CLOUD_POSTS {
+        for (id, title, original, html) in crate::fixtures::CLOUD_POSTS {
+            let badge = if original {
+                " <span>original</span>"
+            } else {
+                ""
+            };
             let body = format!(
-                "<title>{title} - Freek Van der Herten's blog</title><meta name='robots' content='noindex,nofollow'><main><h1>{title}</h1>{html}</main><a href='https://outside.invalid/'>Outside</a><img src='https://outside.invalid/asset'>"
+                "<title>{title} - Freek Van der Herten's blog</title><meta name='robots' content='noindex,nofollow'><header data-no-index><h1>Freek.dev</h1></header><main><h1>{title}{badge}</h1>{html}</main><a href='https://outside.invalid/'>Outside</a><img src='https://outside.invalid/asset'>"
             );
             let mut response = FakeResponse::html(body)
                 .header("x-robots-tag", "noindex,nofollow")
@@ -239,7 +249,18 @@ mod tests {
         let parsed = url::Url::parse(&url).unwrap();
         assert_eq!(parsed.host_str(), Some("127.0.0.1"));
         assert_eq!(parsed.path(), format!("/{DATABASE}"));
-        let app = application(&url, responses(false), APP_URL, true);
+        let renderer = application(&url, responses(false), APP_URL, true);
+        let mut served = FakeFetcher::new();
+        for (id, _, _, _) in crate::fixtures::CLOUD_POSTS {
+            let path = format!("/{id}-fixture-{id}");
+            let response = renderer.get(&path).await;
+            response.assert_ok();
+            served = served.route(
+                format!("{APP_URL}{path}"),
+                FakeResponse::html(response.text()),
+            );
+        }
+        let app = application(&url, served, APP_URL, true);
         let before = app.scope(async || {
             let connection = db::default_connection()?;
             connection.query("INSERT INTO rust_cache (`key`,value,expiration) VALUES ('index-preservation','untouched','2099-01-01')").insert().await?;
