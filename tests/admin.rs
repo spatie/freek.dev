@@ -307,6 +307,30 @@ async fn schedule_actions_are_idempotent_and_create_and_schedule_keeps_a_draft()
     })
     .await
     .unwrap();
+    app.post("/admin/posts")
+        .acting_as(&user)
+        .form(json!({"title":"Unscheduled draft","text":"**Schedule me**"}))
+        .await
+        .assert_status(302);
+    app.post("/admin/posts/2/schedule")
+        .acting_as(&user)
+        .await
+        .assert_status(302);
+    app.scope(async || {
+        let post = Post::query().find(2).await?.unwrap();
+        assert!(post.publish_date.is_some());
+        assert_ne!(post.publish_date, date);
+        assert!(!post.published);
+        assert!(
+            post.html
+                .as_deref()
+                .unwrap()
+                .contains("<strong>Schedule me</strong>")
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
