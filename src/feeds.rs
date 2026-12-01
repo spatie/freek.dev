@@ -76,5 +76,10 @@ fn response(
     feed.description = description.to_owned();
     feed.language = "en-US".to_owned();
     feed.updated = Some(laravel::time::Timestamp::now().to_zoned_datetime(TimeZone::UTC));
-    Ok(feed.items(items).to_response()?)
+    let xml = feed.items(items).render()?.replacen(
+        "?>",
+        "?>\n<?xml-stylesheet href=\"/vendor/feed/atom.xsl\" type=\"text/xsl\"?>",
+        1,
+    );
+    Ok(Response::new(xml).with_header("content-type", "application/xml;charset=UTF-8"))
 }

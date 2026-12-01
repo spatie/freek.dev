@@ -1,0 +1,16 @@
+{% extends 'blog::layout' %}
+{% block title %}Recommend this newsletter - Freek Van der Herten's blog on Laravel, PHP and AI{% endblock %}
+{% block content %}
+<div class="markup mb-8"><h1>Recommend this newsletter</h1><p>If my newsletter has helped you learn something or stay up to date, I'd appreciate a short recommendation. Tell other developers why it's worth subscribing. Approved recommendations appear on the <a href="/newsletter">newsletter page</a>.</p></div>
+<form class="max-w-sm" aria-describedby="recommendation-status">
+  <fieldset disabled>
+  <div class="mb-5"><label for="text" class="block text-sm font-medium text-gray-700 mb-1.5">Why would you recommend this newsletter?</label><textarea id="text" name="text" rows="3" class="block w-full rounded-md border border-gray-200 bg-white px-3 py-2.5 text-base md:text-sm text-gray-900 placeholder-gray-400 transition-colors focus:border-gray-400 focus:outline-none focus:ring-0" placeholder="e.g. Practical Laravel tips I actually use in my day-to-day work. No fluff."></textarea></div>
+  {% for name, label, placeholder in [('author_name', 'Your name', 'Jane Doe'), ('author_title', 'Title / role', 'Senior Developer at Acme'), ('author_url', 'Your website or profile', 'https://x.com/you or https://your-site.com')] %}
+  <div class="mb-5"><label for="{{ name }}" class="block text-sm font-medium text-gray-700 mb-1.5">{{ label }}</label><input id="{{ name }}" name="{{ name }}" type="text" class="block w-full rounded-md border border-gray-200 bg-white px-3 py-2.5 text-base md:text-sm text-gray-900 placeholder-gray-400 transition-colors focus:border-gray-400 focus:outline-none focus:ring-0" placeholder="{{ placeholder }}"></div>
+  {% endfor %}
+  <div class="mb-5"><label for="avatar" class="block text-sm font-medium text-gray-700 mb-1.5">Photo</label><input id="avatar" type="file" name="avatar" accept="image/*" class="peer sr-only"><label for="avatar" class="flex items-center gap-3 w-full rounded-md border border-gray-200 bg-white px-3 py-2.5 text-sm transition-colors cursor-pointer hover:border-gray-400 peer-focus-visible:border-gray-900 peer-focus-visible:ring-1 peer-focus-visible:ring-gray-900"><span class="text-gray-400">Choose a photo…</span></label></div>
+  <button type="submit" class="button">Submit recommendation</button>
+  </fieldset>
+  <p id="recommendation-status" class="mt-3 text-sm text-gray-500">Recommendations are not available in this preview.</p>
+</form>
+{% endblock %}

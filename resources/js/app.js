@@ -1,11 +1,7 @@
 import './admin.js';
 
-window.addEventListener('load', () => {
-  const fonts = document.createElement('link');
-  fonts.rel = 'stylesheet';
-  fonts.href = 'https://cloud.typography.com/6194432/6581412/css/fonts.css';
-  document.head.appendChild(fonts);
-}, { once: true });
+const fontStylesheet = document.querySelector('[data-font-stylesheet]');
+if (fontStylesheet) fontStylesheet.rel = 'stylesheet';
 
 for (const frame of document.querySelectorAll('[data-newsletter-content]')) {
   let observer;
@@ -26,6 +22,39 @@ for (const frame of document.querySelectorAll('[data-newsletter-content]')) {
   }
   frame.addEventListener('load', resizeContent);
   resizeContent();
+}
+
+const searchForm = document.querySelector('[data-search-form]');
+if (searchForm && !document.body.hasAttribute('data-readonly-copy')) {
+  const input = searchForm.querySelector('input[type="search"]');
+  const results = document.querySelector('[data-search-results]');
+  let pending;
+  let controller;
+  async function search() {
+    controller?.abort();
+    controller = new AbortController();
+    const url = new URL(searchForm.action);
+    if (input.value) url.searchParams.set('query', input.value);
+    history.replaceState(null, '', url);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) throw new Error('Search failed');
+      const document = new DOMParser().parseFromString(await response.text(), 'text/html');
+      results.replaceChildren(...document.querySelector('[data-search-results]').childNodes);
+    } catch (error) {
+      if (error.name !== 'AbortError') location.assign(url);
+    }
+  }
+  input.addEventListener('input', () => {
+    clearTimeout(pending);
+    controller?.abort();
+    pending = setTimeout(search, 300);
+  });
+  searchForm.addEventListener('submit', event => {
+    event.preventDefault();
+    clearTimeout(pending);
+    search();
+  });
 }
 
 const lazyContent = document.body.hasAttribute('data-readonly-copy') ? [] : document.querySelectorAll('[data-lazy-content]');

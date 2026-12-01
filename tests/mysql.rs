@@ -264,7 +264,15 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     .await
     .unwrap();
     app.get("/").await.assert_ok().assert_see("MySQL fixture");
-    app.get("/topics").await.assert_ok().assert_see("1 posts");
+    app.get("/topics")
+        .await
+        .assert_ok()
+        .assert_dont_see_html("href=\"/topics/php\"");
+    app.get("/topics/php")
+        .await
+        .assert_ok()
+        .assert_see("1 article and 0 curated links")
+        .assert_see("MySQL fixture");
     app.get("/tags/php")
         .await
         .assert_ok()

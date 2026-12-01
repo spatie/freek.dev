@@ -48,7 +48,7 @@ pub async fn show(Query(query): Query<SearchQuery>) -> laravel::Result<View> {
     let posts = posts::articles(results).await?;
     Ok(view(
         "blog::search",
-        data! { query => query.query, posts, path => "/search" },
+        data! { query => query.query, posts, path => "/search", hide_bio => true },
     ))
 }
 

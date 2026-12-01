@@ -1,6 +1,6 @@
 <ul class="text-gray-700 mb-2 md:mb-6">
 {% for href, label in [('/', 'Home'),('/originals','Originals'),('/topics','Topics'),('/community','Community'),('/archive','Archive'),('/newsletter','Newsletter'),('/speaking','Speaking'),('/music','Music'),('/uses','Uses'),('/about','About')] %}
-<li{% if href in ['/newsletter','/speaking'] %} class="mt-4"{% endif %}><a href="{{ href }}"{% if path|default('') == href %} aria-current="page" class="font-bold text-black"{% endif %}>{{ label }}</a></li>
+<li{% if href in ['/newsletter','/speaking'] %} class="mt-4"{% endif %}><a href="{{ href }}"{% if path|default('') == href or (href != '/' and path|default('') is startingwith(href ~ '/')) %} aria-current="page" class="font-bold text-black"{% endif %}>{{ label }}</a></li>
 {% endfor %}
 </ul>
-<ul class="text-xs text-gray-700 space-y-2"><li><a href="/search">Search</a></li><li><a href="/advertising">Advertising</a></li></ul>
+<ul class="text-xs text-gray-700 space-y-2">{% for href, label in [('/search','Search'),('/advertising','Advertising')] %}<li><a href="{{ href }}"{% if path|default('') == href %} aria-current="page" class="font-semibold text-black"{% endif %}>{{ label }}</a></li>{% endfor %}</ul>

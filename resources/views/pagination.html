@@ -1,0 +1,6 @@
+{% if page > 1 or has_more %}
+<nav aria-label="Pagination" class="flex justify-between items-center pt-8">
+{% if page > 1 %}<a href="?page={{ page - 1 }}" rel="prev" class="text-sm text-gray-600 hover:text-black transition-colors">← Newer</a>{% else %}<span class="text-sm text-gray-300">← Newer</span>{% endif %}
+{% if has_more %}<a href="?page={{ page + 1 }}" rel="next" class="text-sm text-gray-600 hover:text-black transition-colors">Older →</a>{% else %}<span class="text-sm text-gray-300">Older →</span>{% endif %}
+</nav>
+{% endif %}

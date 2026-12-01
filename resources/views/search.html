@@ -1,11 +1,14 @@
 {% extends 'blog::layout' %}
+{% block title %}Search - Freek Van der Herten's blog on Laravel, PHP and AI{% endblock %}
 {% block content %}
-<h1 class="text-3xl font-extrabold mb-8">Search</h1>
-<form method="get" action="/search" class="mb-8">
-  <label for="query" class="block text-sm font-medium mb-2">Search posts</label>
-  <div class="flex gap-2"><input id="query" name="query" type="search" value="{{ query }}" class="form-input block w-full min-w-0" placeholder="Search 2000+ posts…"><button class="button" type="submit">Search</button></div>
+<div class="markup mb-4"><h1>Search</h1></div>
+<form method="get" action="/search" data-search-form>
+  <input id="query" name="query" type="search" value="{{ query }}" aria-label="Search posts" autofocus class="form-input mt-1 block w-full mb-4" placeholder="Search 2000+ posts…">
 </form>
+<div data-search-results>
 {% if query %}
-<ul>{% for post in posts %}<li class="mb-5 pb-5 border-b border-gray-100"><a href="{{ post.path }}" class="font-bold leading-tight hover:underline">{{ post.title }}</a>{% if post.original %} <span class="text-xs text-gray-500">original</span>{% endif %}<p class="text-xs text-gray-500 mt-2">{{ post.date }}</p></li>{% else %}<li>No posts found for “{{ query }}”.</li>{% endfor %}</ul>
+{% if posts %}<ul>{% for post in posts %}<li class="mb-5 pb-5 border-b border-gray-100 last:border-0"><a href="{{ post.path }}" class="font-bold leading-tight hover:underline">{{ post.title }}</a>{% if post.original %}<span class="text-xs font-medium text-gray-500 border border-gray-200 rounded-full px-1.5 py-0.5 align-middle ml-0.5">original</span>{% endif %}{% if post.published_at %}<span class="text-xs text-gray-500 ml-1.5 tabular-nums whitespace-nowrap">{{ post.search_date }}</span>{% endif %}{% if post.tags %}<div class="flex flex-wrap gap-1.5 mt-2">{% for tag in post.tags %}<a href="/tags/{{ tag.slug }}" class="bg-gray-50 rounded-md px-2 py-0.5 text-[12px] text-gray-500 hover:bg-gray-100 hover:text-black transition-colors">{{ tag.name }}</a>{% endfor %}</div>{% endif %}</li>{% endfor %}</ul>
+{% else %}<div class="mt-2 text-gray-700"><p class="font-semibold text-black">No posts match “{{ query }}”</p><p class="mt-1 text-sm">Try a shorter or different keyword, or <a href="/topics" class="link">browse by topic</a>.</p></div>{% endif %}
 {% endif %}
+</div>
 {% endblock %}

@@ -1,0 +1,6 @@
+<form action="{% if readonly_copy|default(false) %}#{% else %}https://freek-dev.mailcoach.app/subscribe/590f564a-3f79-4981-8814-188fe39cc918{% endif %}" method="post" accept-charset="utf-8" class="flex flex-col md:flex-row items-stretch {{ form_class|default('') }}">
+  <input type="text" name="username" hidden tabindex="-1" autocomplete="off">
+  <input class="mb-2 md:mb-0 disabled:opacity-50 disabled:cursor-not-allowed" id="{{ email_id|default('email') }}" name="email" type="email" aria-label="E-mail" autocomplete="email" placeholder="developer@awesome.dev" required{% if readonly_copy|default(false) %} disabled{% endif %}>
+  <input type="submit" name="submit" value="Count me in" class="px-3 py-2 text-sm text-black bg-yellow-500 font-semibold border-t-3 border-b-3 border-yellow-700 border-t-transparent cursor-pointer transition-colors hover:bg-yellow-400 disabled:opacity-50 disabled:cursor-not-allowed"{% if readonly_copy|default(false) %} disabled{% endif %}>
+</form>
+{% if readonly_copy|default(false) %}<p class="text-xs text-gray-500 mt-2 mb-2">Subscriptions are disabled in this read-only preview.</p>{% endif %}
