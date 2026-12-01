@@ -2,10 +2,29 @@ import './admin.js';
 
 for (const frame of document.querySelectorAll('[data-newsletter-content]')) {
   let observer;
+  let mediaQueries = [];
+  let mediaDocument;
+  function syncMedia() {
+    for (const [rule, query] of mediaQueries) {
+      rule.media.mediaText = window.matchMedia(query).matches ? 'all' : 'not all';
+    }
+  }
+  window.addEventListener('resize', syncMedia);
+
   function resizeContent() {
     observer?.disconnect();
     const body = frame.contentDocument?.body;
     if (!body) return;
+
+    // PHP's shadow-root email uses the page viewport, not the narrower email column.
+    if (mediaDocument !== body.ownerDocument) {
+      mediaDocument = body.ownerDocument;
+      mediaQueries = [...mediaDocument.querySelectorAll('style')]
+        .flatMap(style => [...style.sheet.cssRules])
+        .filter(rule => rule.type === CSSRule.MEDIA_RULE)
+        .map(rule => [rule, rule.conditionText]);
+    }
+    syncMedia();
 
     function resize() {
       const style = getComputedStyle(body);
