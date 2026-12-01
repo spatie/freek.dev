@@ -121,6 +121,16 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
         ));
     }
     require(tables == expected, "Unexpected fixture table inventory")?;
+    let pending_reset_tokens = tx
+        .query("SELECT COUNT(*) FROM password_reset_tokens")
+        .scalar::<i64>()
+        .await?
+        .ok_or_else(|| {
+            laravel::Error::new(500, FixtureRejection("Reset-token aggregate unavailable"))
+        })?;
+    console.info(format!(
+        "Isolated reset-token rows awaiting approved sanitation={pending_reset_tokens}; readiness=false."
+    ));
     console.info("Checking required-empty authentication, queue and other content tables.");
     for table in &tables {
         if matches!(

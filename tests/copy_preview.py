@@ -509,7 +509,7 @@ class NativeFixtureReopenTests(unittest.TestCase):
                 output = result.stdout.decode() + result.stderr.decode()
                 if reason:
                     self.assertIn(reason, output)
-                for private_value in ("real@example.invalid", "unknown_private_state", "sensitive_provenance"):
+                for private_value in ("real@example.invalid", "unknown_private_state", "sensitive_provenance", "unclassified-reset-two", "not-a-token-one"):
                     self.assertNotIn(private_value, output)
                 self.assertEqual(copy.query(connection, "SELECT ready FROM rust_copy_preview_state"), ((0,),))
                 self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM password_reset_tokens"), ((2,),))
@@ -576,6 +576,7 @@ class NativeFixtureReopenTests(unittest.TestCase):
             self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM posts WHERE preview_secret REGEXP '^[A-F0-9]{64}$'"), ((3,),))
             self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM rust_cache"), ((0,),))
             self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM password_reset_tokens"), ((0,),))
+            self.assertIn("reset-token rows awaiting approved sanitation=2; readiness=false", result.stdout.decode() + result.stderr.decode())
             self.assertIn("reset tokens removed=2; reset tokens remaining=0; readiness=true", result.stdout.decode() + result.stderr.decode())
             self.assertNotEqual(command("fixtures:reopen-preview").returncode, 0, "Already-open state is not a force-reopen path")
 
