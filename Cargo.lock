@@ -1346,12 +1346,12 @@ dependencies = [
  "spatie-laravel-og-image",
  "spatie-laravel-responsecache",
  "spatie-laravel-schedule-monitor",
+ "spatie-laravel-site-search",
  "spatie-laravel-suspicious-login",
  "spatie-laravel-tags",
  "spatie-laravel-translatable",
  "spatie-mailcoach-sdk",
  "spatie-markdown",
- "spatie-site-search",
  "tokio",
  "url",
  "wiremock",
@@ -4759,13 +4759,15 @@ dependencies = [
 [[package]]
 name = "spatie-laravel-responsecache"
 version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-responsecache-rust?rev=573c8df6a563ac5bbe0ff76a716a0c0c26cd6f37#573c8df6a563ac5bbe0ff76a716a0c0c26cd6f37"
+source = "git+https://github.com/spatie/laravel-responsecache-rust?rev=b0fe729e2761c40575bc073c710ea421bc7387e5#b0fe729e2761c40575bc073c710ea421bc7387e5"
 dependencies = [
  "axum",
  "clap",
+ "futures-util",
  "http",
  "http-body-util",
  "laravel-rust",
+ "laravel-rust-http",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4785,6 +4787,29 @@ dependencies = [
  "serde_json",
  "spatie-laravel-package-tools",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "spatie-laravel-site-search"
+version = "0.1.0"
+source = "git+https://github.com/spatie/laravel-site-search-rust?rev=39e52d92d42bda5e9ae5ceaff35d5e89edc7cb2a#39e52d92d42bda5e9ae5ceaff35d5e89edc7cb2a"
+dependencies = [
+ "clap",
+ "ego-tree 0.10.0",
+ "globset",
+ "laravel-rust",
+ "reqwest 0.12.28",
+ "scraper 0.24.0",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "spatie-crawler",
+ "spatie-laravel-package-tools",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -4855,23 +4880,6 @@ dependencies = [
  "slug",
  "syntect",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "spatie-site-search"
-version = "0.1.0"
-source = "git+https://github.com/spatie/laravel-site-search-rust?rev=52281a2ccf53ce2ebd558bdc5beb0b03b5f993b7#52281a2ccf53ce2ebd558bdc5beb0b03b5f993b7"
-dependencies = [
- "clap",
- "globset",
- "laravel-rust",
- "scraper 0.24.0",
- "serde",
- "sha2 0.10.9",
- "spatie-crawler",
- "thiserror 2.0.21",
- "tokio",
- "url",
 ]
 
 [[package]]

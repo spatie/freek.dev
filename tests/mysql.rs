@@ -61,6 +61,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     )
     .unwrap();
     let web_database_url = url.clone();
+    let copy_database_url = url.clone();
     let endpoint = mailcoach.uri();
     let app = freek_dev::application()
         .unwrap()
@@ -138,10 +139,46 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         laravel::db::default_connection()?.query("ALTER TABLE rust_monitored_scheduled_tasks DROP COLUMN registered_on_oh_dear_at, DROP COLUMN last_pinged_at; ALTER TABLE rust_monitored_scheduled_task_log_items DROP COLUMN output; DELETE FROM migrations WHERE migration = '2026_11_30_000005_upgrade_rust_schedule_monitor';").unprepared().await?;
         let connection = laravel::db::default_connection()?;
         connection.query("DROP TABLE suspicious_login_attempts; CREATE TABLE suspicious_login_attempts (id VARCHAR(255) PRIMARY KEY, user_type VARCHAR(255) NOT NULL, user_id VARCHAR(255) NULL, identifier VARCHAR(255) NULL, successful BOOLEAN NOT NULL, trusted BOOLEAN NOT NULL, created_at BIGINT NOT NULL, data TEXT NOT NULL); INSERT INTO suspicious_login_attempts VALUES ('old-history-sentinel','fixture-user','1',NULL,TRUE,TRUE,1767225600,'{\"old_reason_enum\":\"NewDevice\"}'); DELETE FROM migrations WHERE migration = '2026_12_01_000006_upgrade_native_login_history';").unprepared().await?;
+        connection.query("DROP TABLE site_search_metadata; DROP TABLE site_search_fulltext; DELETE FROM migrations WHERE migration = '2026_12_01_000008_upgrade_native_search';").unprepared().await?;
         Ok::<_, laravel::Error>(())
     }).await.unwrap();
     app.command("migrate --force").await.assert_successful();
     app.command("migrate --force").await.assert_successful();
+    for (path, html) in [
+        ("/", "<a href='/1-mysql-fixture'>Fixture</a>"),
+        (
+            "/1-mysql-fixture",
+            "<title>Laravel migration fixture</title><main>Only disposable content</main>",
+        ),
+    ] {
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path(path))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_raw(html, "text/html"))
+            .expect(1)
+            .mount(&mailcoach)
+            .await;
+    }
+    app.scope(async || {
+        let search =
+            spatie_site_search::SiteSearch::new(laravel::db::default_connection()?, "freek")?;
+        assert_eq!(
+            search
+                .crawl(
+                    spatie_site_search::SearchConfig::new(&mailcoach.uri())?.ignore_urls(["/"])?,
+                    |crawler| crawler.fetcher(
+                        spatie_crawler::HttpFetcher::builder()
+                            .allow_private_networks(true)
+                            .build()
+                            .unwrap()
+                    )
+                )
+                .await?,
+            1
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
     app.scope(async || {
         assert_eq!(
             laravel::db::table("suspicious_login_attempts_v1")
@@ -240,7 +277,10 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .await
         .assert_ok()
         .assert_see("MySQL fixture");
-    app.get("/search?query=Laravel").await.assert_ok();
+    app.get("/search?query=Laravel")
+        .await
+        .assert_ok()
+        .assert_see("MySQL fixture");
     app.get("/archive")
         .await
         .assert_ok()
@@ -278,6 +318,75 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .await
         .assert_ok()
         .assert_see("Beach Architecture");
+
+    for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
+        app.get(path).await.assert_ok().assert_see("MySQL fixture");
+    }
+    for title in ["MySQL changed title", "MySQL latest title"] {
+        app.scope(async || {
+            Post::query()
+                .filter(Post::id.eq(1))
+                .update()
+                .title(title)
+                .await
+        })
+        .await
+        .unwrap();
+        for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
+            app.get(path)
+                .await
+                .assert_see("MySQL fixture")
+                .assert_dont_see(title);
+        }
+        for (name, value) in [
+            ("cookie", "fixture=synthetic"),
+            ("authorization", "Bearer synthetic-invalid"),
+            ("cache-control", "no-store"),
+            ("x-livewire", "true"),
+            ("x-inertia", "true"),
+        ] {
+            app.get("/").header(name, value).await.assert_see(title);
+        }
+        app.get("/?preview_secret=synthetic")
+            .await
+            .assert_see(title);
+        if title == "MySQL changed title" {
+            app.get("/")
+                .header("accept", "application/json")
+                .await
+                .assert_see(title);
+        }
+    }
+    app.get("/")
+        .header("accept", "application/json")
+        .await
+        .assert_see("MySQL changed title")
+        .assert_dont_see("MySQL latest title");
+    app.scope(async || {
+        spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
+            .clear()
+            .await
+    })
+    .await
+    .unwrap();
+    for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
+        app.get(path)
+            .await
+            .assert_ok()
+            .assert_see("MySQL latest title");
+    }
+    app.scope(async || {
+        Post::query()
+            .filter(Post::id.eq(1))
+            .update()
+            .title("MySQL fixture")
+            .await?;
+        spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
+            .clear()
+            .await
+    })
+    .await
+    .unwrap();
 
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/php-auth-dates.json")).unwrap();
@@ -848,4 +957,89 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .await
         .assert_successful()
         .assert_error_output_contains("Published 0 scheduled posts");
+    let started = std::sync::Arc::new(tokio::sync::Notify::new());
+    let released = std::sync::Arc::new(tokio::sync::Notify::new());
+    let reader_started = started.clone();
+    let reader_released = released.clone();
+    let copy = freek_dev::application()
+        .unwrap()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env("BLOG_READONLY_COPY", "1")
+        .with_config(move |config, _| {
+            config.app.url = "http://localhost".into();
+            config.database.default = "test".into();
+            config
+                .database
+                .add_connection("test", ConnectionConfig::new(&copy_database_url));
+        })
+        .with_routing(move |routing, _| {
+            routing.web(move |route| {
+                route.get("/copy-test-reader", move || async move {
+                    reader_started.notify_one();
+                    reader_released.notified().await;
+                    "Rendered before replacement"
+                });
+            });
+        })
+        .create();
+    copy.get("/").await.assert_status(503);
+    app.scope(async || {
+        laravel::db::table("rust_copy_preview_state")
+            .update(laravel::db::values! {ready: true})
+            .await
+    })
+    .await
+    .unwrap();
+    let close_preview = async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), started.notified())
+            .await
+            .unwrap();
+        app.scope(async || {
+            let connection = laravel::db::default_connection()?;
+            let mut transaction = connection.begin().await?;
+            let waits_for_reader = {
+                let closing = transaction
+                    .query("UPDATE rust_copy_preview_state SET ready = FALSE WHERE id = 1")
+                    .update();
+                tokio::pin!(closing);
+                let blocked =
+                    tokio::time::timeout(std::time::Duration::from_millis(100), &mut closing)
+                        .await
+                        .is_err();
+                released.notify_one();
+                closing.await?;
+                blocked
+            };
+            transaction.commit().await?;
+            assert!(waits_for_reader, "replacement must drain in-flight readers");
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+    };
+    let (reader, ()) = tokio::join!(copy.get("/copy-test-reader"), close_preview);
+    reader.assert_ok().assert_see("Rendered before replacement");
+    copy.get("/").await.assert_status(503);
+    copy.get("/login").await.assert_status(403);
+    for title in ["Copy fresh title one", "Copy fresh title two"] {
+        app.scope(async || {
+            laravel::db::table("rust_copy_preview_state")
+                .update(laravel::db::values! {ready: true})
+                .await?;
+            Post::query()
+                .filter(Post::id.eq(1))
+                .update()
+                .title(title)
+                .await
+        })
+        .await
+        .unwrap();
+        for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
+            copy.get(path)
+                .await
+                .assert_ok()
+                .assert_header("cache-control", "private, no-store")
+                .assert_see(title);
+        }
+    }
 }

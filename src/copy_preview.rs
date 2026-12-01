@@ -136,6 +136,8 @@ impl Middleware for ReadOnlyCopy {
             .unwrap_or("");
         let response = if blocked {
             Response::new("Unavailable in this read-only preview").with_status(403)
+        } else if request.path() == "/up" {
+            next.run(request).await
         } else if !assets.is_empty()
             && ["/uploads/", "/avatars/", "/storage/"]
                 .iter()
@@ -146,7 +148,24 @@ impl Middleware for ReadOnlyCopy {
                 format!("{}{}", assets.trim_end_matches('/'), request.path()),
             )
         } else {
-            next.run(request).await
+            // The importer takes the exclusive row lock before replacing any tables.
+            // Holding the shared lock through rendering drains readers before that update commits.
+            laravel::db::transaction(async |_| {
+                let ready = laravel::db::table("rust_copy_preview_state")
+                    .filter(laravel::db::col("id").eq(1_i64))
+                    .shared_lock()
+                    .value::<bool>("ready")
+                    .await?;
+                if ready == Some(true) {
+                    Ok(next.run(request).await)
+                } else {
+                    Ok(Response::new("Preview data is being refreshed").with_status(503))
+                }
+            })
+            .await
+            .unwrap_or_else(|_| {
+                Response::new("Preview data is temporarily unavailable").with_status(503)
+            })
         };
         Ok(response
             .with_header("x-robots-tag", "noindex, nofollow, noarchive")

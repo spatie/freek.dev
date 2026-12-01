@@ -3,9 +3,10 @@ use laravel::config::database::ConnectionConfig;
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use sha2::{Digest, Sha256};
 use spatie_tags::{HasTags, Tags};
 
+#[path = "../database/migrations/2026_12_01_000007_create_copy_preview_state.rs"]
+mod copy_state;
 #[path = "../database/migrations/2026_11_30_000001_create_rust_queues.rs"]
 mod native_queue;
 
@@ -65,6 +66,11 @@ async fn configured_app(
         spatie_tags::migrate(&mut transaction).await?;
         spatie_suspicious_login::migrate(&mut transaction).await?;
         native_queue::migrate(&mut transaction).await?;
+        copy_state::migrate(&mut transaction).await?;
+        transaction
+            .query("UPDATE rust_copy_preview_state SET ready = TRUE WHERE id = 1")
+            .update()
+            .await?;
         transaction.commit().await?;
         connection
             .schema()
@@ -507,6 +513,84 @@ async fn read_only_copy_blocks_accounts_mutations_draft_secrets_and_external_sub
             "location",
             "https://assets.example.test/uploads/media/music/even.jpg",
         );
+    app.get("/feed")
+        .await
+        .assert_ok()
+        .assert_see("Older original");
+    app.scope(async || {
+        Post::query()
+            .filter(Post::id.eq(1))
+            .update()
+            .title("Fresh uncached preview")
+            .await
+    })
+    .await
+    .unwrap();
+    for path in ["/", "/feed"] {
+        app.get(path)
+            .await
+            .assert_ok()
+            .assert_see("Fresh uncached preview")
+            .assert_dont_see("Older original")
+            .assert_header("cache-control", "private, no-store");
+    }
+    app.scope(async || {
+        Post::query()
+            .filter(Post::id.eq(1))
+            .update()
+            .title("Older original")
+            .await
+    })
+    .await
+    .unwrap();
+    app.scope(async || {
+        laravel::db::table("rust_copy_preview_state")
+            .update(laravel::db::values! {ready: false})
+            .await?;
+        let connection = laravel::db::default_connection()?;
+        let mut transaction = connection.begin().await?;
+        copy_state::migrate(&mut transaction).await?;
+        transaction.commit().await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    for path in [
+        "/",
+        "/1-article-1",
+        "/newsletter",
+        "/feed",
+        "/search?query=php",
+    ] {
+        app.get(path)
+            .await
+            .assert_status(503)
+            .assert_header("cache-control", "private, no-store")
+            .assert_dont_see("Older original");
+    }
+    app.get("/login").await.assert_status(403);
+    app.get("/up").await.assert_ok();
+    app.scope(async || {
+        laravel::db::table("rust_copy_preview_state")
+            .update(laravel::db::values! {ready: true})
+            .await
+    })
+    .await
+    .unwrap();
+    app.get("/").await.assert_ok().assert_see("Older original");
+    app.scope(async || {
+        laravel::db::default_connection()?
+            .query("DROP TABLE rust_copy_preview_state")
+            .unprepared()
+            .await
+    })
+    .await
+    .unwrap();
+    app.get("/")
+        .await
+        .assert_status(503)
+        .assert_dont_see("Older original");
+    app.get("/up").await.assert_ok();
     http.assert_nothing_sent();
 }
 
@@ -1533,11 +1617,13 @@ async fn verification_resend_requires_authentication_and_skips_verified_users() 
 }
 
 #[tokio::test]
-async fn public_html_cache_requires_namespace_invalidation_and_emits_no_session_cookie() {
+async fn public_html_and_xml_cache_require_invalidation_and_isolate_header_variants() {
     let app = app().await;
-    let response = app.get("/").await;
-    response.assert_ok();
-    assert!(!response.headers().contains_key("set-cookie"));
+    for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
+        let response = app.get(path).await;
+        response.assert_ok().assert_see("Older original");
+        assert!(!response.headers().contains_key("set-cookie"));
+    }
     app.scope(async || {
         Post::query()
             .filter(Post::id.eq(1))
@@ -1547,10 +1633,48 @@ async fn public_html_cache_requires_namespace_invalidation_and_emits_no_session_
     })
     .await
     .unwrap();
+    for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
+        app.get(path)
+            .await
+            .assert_see("Older original")
+            .assert_dont_see("Changed title");
+    }
+    app.get("/")
+        .header("accept", "application/json")
+        .await
+        .assert_see("Changed title");
+    for title in ["Changed title", "Latest title"] {
+        app.scope(async || {
+            Post::query()
+                .filter(Post::id.eq(1))
+                .update()
+                .title(title)
+                .await
+        })
+        .await
+        .unwrap();
+        app.get("/?preview_secret=synthetic-preview")
+            .await
+            .assert_see(title);
+        for (name, value) in [
+            ("cookie", "fixture=value"),
+            ("authorization", "Bearer synthetic-invalid"),
+            ("cache-control", "no-store"),
+            ("x-livewire", "true"),
+            ("x-inertia", "true"),
+        ] {
+            app.get("/").header(name, value).await.assert_see(title);
+        }
+    }
+    app.get("/")
+        .header("accept", "application/json")
+        .await
+        .assert_see("Changed title")
+        .assert_dont_see("Latest title");
     app.get("/")
         .await
         .assert_see("Older original")
-        .assert_dont_see("Changed title");
+        .assert_dont_see("Latest title");
     app.scope(async || {
         spatie_responsecache::ResponseCache::new("memory", "blog")
             .clear()
@@ -1558,10 +1682,12 @@ async fn public_html_cache_requires_namespace_invalidation_and_emits_no_session_
     })
     .await
     .unwrap();
-    app.get("/")
-        .await
-        .assert_see("Changed title")
-        .assert_dont_see("Older original");
+    for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
+        app.get(path)
+            .await
+            .assert_see("Latest title")
+            .assert_dont_see("Older original");
+    }
 }
 
 #[tokio::test]
@@ -2044,8 +2170,10 @@ async fn search_preserves_rank_deduplicates_post_ids_and_hides_stale_private_rec
     let app = app().await;
     app.scope(async || {
         let connection = laravel::db::default_connection()?;
-        spatie_site_search::SiteSearch::new(connection, "freek")?.migrate().await?;
-        let term = hex::encode(Sha256::digest("needle"));
+        spatie_site_search::SiteSearch::new(connection, "freek")?
+            .migrate()
+            .await?;
+        let mut documents = Vec::new();
         for (id, path, score) in [
             ("missing", "/999-missing", 12),
             ("archived", "/4-article-4", 11),
@@ -2055,11 +2183,26 @@ async fn search_preserves_rank_deduplicates_post_ids_and_hides_stale_private_rec
             ("second", "/2-article-2", 2),
         ] {
             let url = format!("http://localhost{path}");
-            laravel::db::query!("INSERT INTO site_search_pages (id,index_name,url,title,content) VALUES ({id},'freek',{url},'Needle','Needle')").insert().await?;
-            laravel::db::query!("INSERT INTO site_search_terms (term,page_id,score) VALUES ({term},{id},{score})").insert().await?;
+            documents.push(spatie_site_search::Hit {
+                id: id.into(),
+                document: spatie_site_search::Document {
+                    url,
+                    title: "Fixture".into(),
+                    content: "needle ".repeat(score),
+                    ..Default::default()
+                },
+                score: 0.0,
+            });
         }
-        Ok::<_,laravel::Error>(())
-    }).await.unwrap();
+        use spatie_site_search::drivers::Driver;
+        spatie_site_search::SiteSearch::new(laravel::db::default_connection()?, "freek")?
+            .driver()
+            .replace("freek", &documents)
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
     let response = app.get("/search?query=needle").await;
     response
         .assert_ok()
