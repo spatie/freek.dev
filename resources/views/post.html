@@ -35,7 +35,7 @@
     {% for recommendation in keep_reading %}
     <li class="flex items-baseline gap-2">
       <span aria-hidden="true" class="w-1.5 h-1.5 rounded-full shrink-0 mt-1.5" style="background-color:{{ recommendation.theme }}"></span>
-      <div><a href="{{ recommendation.path }}" class="font-semibold text-black hover:underline">{{ recommendation.title }}</a><span class="text-xs text-gray-500 ml-1">{{ recommendation.reading_time }} min read</span></div>
+      <div><a href="{{ recommendation.path }}" class="font-semibold text-black hover:underline">{{ recommendation.title }}</a> <span class="text-xs text-gray-500 ml-1">{{ recommendation.reading_time }} min read</span></div>
     </li>
     {% endfor %}
   </ul>
