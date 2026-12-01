@@ -1,0 +1,25 @@
+{% extends 'blog::admin.layout' %}
+{% from 'blog::admin.components' import action %}
+{% block title %}{{ resource.label }}{% endblock %}
+{% block content %}
+<div class="admin-page-heading"><div><h1>{{ resource.label }}</h1><p>{{ count }} records</p></div><a class="admin-button admin-primary" href="/admin/{{ resource.slug }}/create">Create {{ resource.singular }}</a></div>
+<section class="admin-panel">
+  <form class="admin-filters" method="get">
+    {% if resource.searchable %}<label for="table-search">Search {{ resource.label|lower }}<input type="search" id="table-search" name="q" value="{{ listing.q }}"></label>{% endif %}
+    <label for="page-size">Per page<select id="page-size" name="per_page">{% for size in [10,25,50,100] %}<option {% if per_page == size %}selected{% endif %}>{{ size }}</option>{% endfor %}</select></label>
+    <input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="direction" value="{{ 'desc' if descending else 'asc' }}"><button type="submit" class="admin-button">Apply</button><a href="/admin/{{ resource.slug }}">Reset</a>
+  </form>
+  <form id="bulk-delete" action="/admin/{{ resource.slug }}/bulk-delete" method="post" data-confirm="Delete the selected records? This cannot be undone.">{{ csrf_field() }}</form>
+  <div class="admin-table-scroll"><table>
+    <thead><tr><th scope="col"><input type="checkbox" aria-label="Select all records on this page" data-select-all></th>{% for column in columns %}<th scope="col" {% if column.name == sort %}aria-sort="{{ 'descending' if descending else 'ascending' }}"{% endif %}>{% if column.name not in ['formatted_type','avatar_url'] %}<a href="?q={{ listing.q|urlencode }}&sort={{ column.name }}&direction={{ 'asc' if descending and column.name == sort else 'desc' }}&per_page={{ per_page }}">{{ column.label }}{% if column.name == sort %} {{ '↓' if descending else '↑' }}{% endif %}</a>{% else %}{{ column.label }}{% endif %}</th>{% endfor %}<th scope="col">Actions</th></tr></thead>
+    <tbody>{% for item in items %}<tr><td><input type="checkbox" name="ids[]" value="{{ item.id }}" form="bulk-delete" aria-label="Select record {{ item.id }}" data-row-select></td>{% for cell in item.cells %}<td {% if cell.name in ['title','text'] %}class="admin-title-cell"{% endif %}>
+      {% if cell.name in ['published','original_content','external_url','is_active'] %}<span class="admin-boolean {{ 'is-yes' if cell.value else '' }}">{{ '✓ Yes' if cell.value else '— No' }}</span>
+      {% elif cell.name in ['status','formatted_type'] %}<span class="admin-badge" data-status="{{ cell.value|lower }}">{{ cell.value }}</span>
+      {% elif cell.name == 'avatar_url' %}{% if cell.value %}<img class="admin-avatar" src="{{ cell.value }}" alt="" referrerpolicy="no-referrer">{% else %}—{% endif %}
+      {% elif loop.index == 1 %}<a href="/admin/{{ resource.slug }}/{{ item.id }}/edit" title="{{ cell.value }}">{{ cell.value }}</a>
+      {% else %}{{ cell.value }}{% endif %}
+    </td>{% endfor %}<td><div class="admin-row-actions">{% if item.preview %}<a href="{{ item.preview }}" target="_blank" rel="noopener noreferrer">Preview ↗</a>{% endif %}{% if resource.slug == 'posts' %}{{ action('/admin/posts/' ~ item.id ~ '/schedule','Schedule') }}{% endif %}<a href="/admin/{{ resource.slug }}/{{ item.id }}/edit">Edit<span class="sr-only"> record {{ item.id }}</span></a></div></td></tr>{% else %}<tr><td colspan="{{ columns|length + 2 }}" class="admin-empty">{% if listing.q %}No matching records. Try another search or reset the filters.{% else %}No {{ resource.label|lower }} yet. Create a {{ resource.singular }} to get started.{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <footer class="admin-table-footer"><button type="submit" form="bulk-delete" class="admin-button admin-danger" data-bulk-button disabled>Delete selected</button><span>Page {{ page }}</span><div class="admin-actions">{% if page > 1 %}<a class="admin-button" href="?{{ suffix }}&page={{ page - 1 }}">Previous</a>{% endif %}{% if has_more %}<a class="admin-button" href="?{{ suffix }}&page={{ page + 1 }}">Next</a>{% endif %}</div></footer>
+</section>
+{% endblock %}

@@ -1,0 +1,3 @@
+{% extends 'blog::admin.layout' %}
+{% block title %}Search admin{% endblock %}
+{% block content %}<div class="admin-page-heading"><h1>Search admin</h1></div><section class="admin-panel"><div class="admin-panel-heading"><p>Results for “{{ listing.q }}”</p></div><ul class="admin-search-results">{% for result in results %}<li><a href="{{ result.url }}">{{ result.title }}</a><span>{{ result.resource }}</span></li>{% else %}<li>No matching records. Search post titles and text, links, tags, talks, users, or testimonial authors.</li>{% endfor %}</ul></section>{% endblock %}

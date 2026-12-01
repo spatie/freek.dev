@@ -1,0 +1,8 @@
+{% extends 'blog::admin.layout' %}
+{% block title %}Generate newsletter{% endblock %}
+{% block content %}
+<div class="admin-page-heading"><h1>Generate newsletter</h1></div>
+<section class="admin-panel admin-newsletter"><h2>Create the next edition</h2><p>Create a draft campaign in Mailcoach with posts, shared tweets, community links, and a look back at last year. The publication period starts the day after the previous campaign was created.</p><p>This creates a draft. It does not send the newsletter.</p><form action="/admin/generate-newsletter" method="post" data-confirm="Create a new newsletter draft in Mailcoach with all posts since the last newsletter?">{{ csrf_field() }}<button type="submit" class="admin-button admin-primary">Generate newsletter</button></form></section>
+{% if result %}<section class="admin-panel admin-newsletter admin-notice" role="status"><h2>Newsletter #{{ result.edition }} created</h2><p>Posts from {{ result.start }} through {{ result.end }}.</p><a class="admin-button" href="{{ result.url }}" target="_blank" rel="noopener noreferrer">Open in Mailcoach ↗</a></section>{% endif %}
+{% if failure %}<p class="admin-error-summary" role="alert">{{ failure }}</p>{% endif %}
+{% endblock %}

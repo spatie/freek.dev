@@ -1,0 +1,141 @@
+@layer components {
+  .admin { --admin-ink: var(--color-slate-900); --admin-muted: var(--color-slate-600); --admin-line: var(--color-slate-200); background: var(--color-slate-50); color: var(--admin-ink); font-family: system-ui, sans-serif; font-size: 15px; line-height: 1.5; margin: 0; }
+  .admin h1 { font-size: 28px; font-weight: 650; line-height: 1.2; }
+  .admin h2, .admin legend { font-size: 16px; font-weight: 600; }
+  .admin a { color: var(--color-blue-700); text-decoration: none; }
+  .admin a:hover { text-decoration: underline; }
+  .admin :is(a,button,input,textarea,select,summary):focus-visible { outline: 2px solid var(--color-blue-600); outline-offset: 3px; }
+  .admin button { cursor: pointer; }
+  .admin :is(button,input,textarea,select) { font: inherit; }
+  .admin :is(input:not([type=checkbox]):not([type=hidden]),textarea,select) { background: white; border: 1px solid var(--color-slate-300); border-radius: 6px; color: var(--admin-ink); padding: 9px 12px; font-size: 16px; min-height: 44px; max-width: 100%; }
+  .admin input[type=checkbox] { width: 18px; height: 18px; border-radius: 4px; accent-color: var(--color-blue-600); cursor: pointer; }
+  .admin :is(input,textarea,select)[aria-invalid=true] { border-color: var(--color-red-600); }
+  .admin input[readonly] { background: var(--color-slate-100); color: var(--admin-muted); }
+  .admin-sidebar { position: fixed; inset: 0 auto 0 0; width: 232px; padding: 28px 18px; background: white; border-right: 1px solid var(--admin-line); overflow-y: auto; display: flex; flex-direction: column; gap: 22px; }
+  .admin .admin-brand { color: var(--admin-ink); font-weight: 700; font-size: 23px; display: flex; align-items: baseline; justify-content: space-between; padding: 0 10px; }
+  .admin-brand span { color: var(--admin-muted); font-size: 12px; font-weight: 500; }
+  .admin-sidebar nav { display: grid; gap: 2px; }
+  .admin-sidebar nav h2 { color: var(--admin-muted); padding: 20px 12px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; }
+  .admin-sidebar nav a { border-radius: 6px; padding: 9px 12px; color: var(--color-slate-700); min-height: 40px; }
+  .admin-sidebar nav a[aria-current=page] { color: var(--color-blue-800); background: var(--color-blue-50); font-weight: 600; }
+  .admin-sidebar nav a:hover { background: var(--color-slate-100); text-decoration: none; }
+  .admin-site-link { margin-top: auto; padding: 12px; }
+  .admin-workspace { margin-left: 232px; }
+  .admin-topbar { min-height: 80px; border-bottom: 1px solid var(--admin-line); background: white; padding: 16px 36px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .admin-topbar form { display: flex; gap: 8px; align-items: center; }
+  .admin-topbar input { width: 260px; }
+  .admin-main { max-width: 1440px; margin: auto; padding: 36px; display: grid; gap: 24px; }
+  .admin-page-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
+  .admin-page-heading p { color: var(--admin-muted); margin-top: 8px; }
+  .admin-panel { background: white; border: 1px solid var(--admin-line); border-radius: 10px; min-width: 0; overflow: hidden; }
+  .admin-panel-heading { padding: 20px 24px; border-bottom: 1px solid var(--admin-line); }
+  .admin-panel-heading p { color: var(--admin-muted); font-size: 13px; margin-top: 4px; }
+  .admin :is(.admin-button,.admin-text-button) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 9px 14px; border: 1px solid var(--color-slate-300); border-radius: 6px; background: white; color: var(--admin-ink); font-size: 14px; font-weight: 550; white-space: nowrap; text-decoration: none; }
+  .admin .admin-button:hover { background: var(--color-slate-100); text-decoration: none; }
+  .admin :is(.admin-button,.admin-text-button):active { background: var(--color-slate-200); }
+  .admin .admin-primary { background: var(--color-blue-700); border-color: var(--color-blue-700); color: white; }
+  .admin .admin-primary:hover { background: var(--color-blue-800); }
+  .admin .admin-danger { color: var(--color-red-700); }
+  .admin .admin-text-button { border-color: transparent; background: transparent; color: var(--color-blue-700); padding-inline: 8px; }
+  .admin button:disabled { background: var(--color-slate-100); color: var(--color-slate-500); cursor: not-allowed; border-color: var(--admin-line); }
+  .admin-actions, .admin-row-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .admin-row-actions { gap: 16px; min-width: 160px; font-size: 13px; flex-wrap: nowrap; }
+  .admin-row-actions a { white-space: nowrap; }
+  .admin-row-actions .admin-button { padding: 4px 0; min-height: 36px; border: none; background: none; color: var(--color-blue-700); font-weight: 400; }
+  .admin-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; padding: 20px 24px; }
+  .admin-filters label { display: grid; gap: 6px; font-size: 13px; color: var(--admin-muted); }
+  .admin-filters a { align-self: center; margin-top: 22px; }
+  .admin-table-scroll { overflow-x: auto; position: relative; }
+  .admin table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .admin th { background: var(--color-slate-50); font-weight: 600; white-space: nowrap; font-size: 12px; color: var(--color-slate-700); }
+  .admin :is(th,td) { padding: 15px 18px; border-block: 1px solid var(--admin-line); vertical-align: middle; }
+  .admin tbody tr:last-child td { border-bottom: none; }
+  .admin tbody tr:hover { background: var(--color-slate-50); }
+  .admin .admin-title-cell { min-width: 240px; max-width: 440px; overflow-wrap: anywhere; }
+  .admin-badge { display: inline-block; padding: 3px 8px; border-radius: 5px; background: var(--color-slate-100); color: var(--color-slate-700); font-size: 12px; white-space: nowrap; }
+  .admin-badge[data-status=tweet] { background: var(--color-blue-50); color: var(--color-blue-800); }
+  .admin-badge[data-status=approved] { background: var(--color-green-50); color: var(--color-green-800); }
+  .admin-badge[data-status=rejected] { background: var(--color-red-50); color: var(--color-red-800); }
+  .admin-boolean { font-size: 12px; color: var(--color-slate-500); white-space: nowrap; }
+  .admin-boolean.is-yes { color: var(--color-green-800); }
+  .admin-table-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 24px; border-top: 1px solid var(--admin-line); font-size: 13px; color: var(--admin-muted); }
+  .admin-empty { padding: 40px 24px !important; text-align: center; color: var(--admin-muted); }
+  .admin-record-form { display: grid; gap: 24px; max-width: 1000px; }
+  .admin-record-form fieldset { overflow: visible; padding: 0 24px 24px; }
+  .admin legend { float: left; width: 100%; padding: 20px 0; border-bottom: 1px solid var(--admin-line); margin-bottom: 24px; }
+  .admin-fields { display: grid; gap: 22px; clear: both; }
+  .admin-field { display: grid; gap: 7px; }
+  .admin [hidden] { display: none !important; }
+  .admin-field > label { font-size: 14px; font-weight: 550; }
+  .admin-field > label span { color: var(--color-red-700); }
+  .admin-field :is(textarea,input,select) { width: 100%; }
+  .admin-field textarea { resize: vertical; }
+  .admin-field textarea[name=text] { font-family: ui-monospace, monospace; font-size: 15px; line-height: 1.7; }
+  .admin-checkbox-field label { display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; }
+  .admin-field input[type=checkbox] { width: 18px; }
+  .admin-inline-help, .admin-editor-tools { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+  .admin-editor-tools { background: var(--color-slate-50); border: 1px solid var(--admin-line); border-bottom: none; border-radius: 6px 6px 0 0; padding: 0 12px; color: var(--admin-muted); margin-bottom: -7px; font-size: 13px; }
+  .admin-help, .admin-inline-help p { font-size: 13px; color: var(--admin-muted); max-width: 65ch; }
+  .admin-form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px 0 calc(16px + env(safe-area-inset-bottom)); background: var(--color-slate-50); }
+  .admin-delete-zone { border-top: 1px solid var(--admin-line); padding-top: 24px; margin-top: 20px; }
+  .admin-error, .admin-error-summary { color: var(--color-red-800); font-size: 14px; }
+  .admin-error-summary { background: var(--color-red-50); border: 1px solid var(--color-red-200); padding: 16px 20px; border-radius: 6px; }
+  .admin-notice { background: var(--color-green-50); border: 1px solid var(--color-green-200); color: var(--color-green-900); padding: 16px 20px; border-radius: 6px; }
+  .admin-avatar { width: 36px; height: 36px; object-fit: cover; border-radius: 50%; }
+  .admin-moderation { padding: 20px 24px; display: grid; gap: 16px; }
+  .admin-newsletter { padding: 28px; display: grid; gap: 18px; }
+  .admin-newsletter p { max-width: 65ch; color: var(--admin-muted); }
+  .admin-search-results li { padding: 20px 24px; border-top: 1px solid var(--admin-line); display: flex; justify-content: space-between; gap: 16px; }
+  .admin-search-results span { color: var(--admin-muted); font-size: 13px; }
+  .admin-stats { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 20px; }
+  .admin-stats section { padding: 22px; }
+  .admin-stats h2 { color: var(--admin-muted); font-size: 13px; font-weight: 500; }
+  .admin-stats strong { font-size: 30px; display: block; margin-block: 8px; font-variant-numeric: tabular-nums; }
+  .admin-stats p { font-size: 12px; color: var(--admin-muted); }
+  .admin-chart-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .admin-chart-heading form { display: flex; align-items: flex-end; gap: 10px; }
+  .admin-chart-heading label { display: grid; gap: 5px; font-size: 12px; }
+  .admin-chart { padding: 24px; }
+  .admin-chart svg { width: 100%; height: 240px; }
+  .admin-chart p { font-size: 13px; color: var(--admin-muted); }
+  .admin-chart polyline { stroke-width: 2; fill: none; vector-effect: non-scaling-stroke; }
+  .admin-chart-grid { stroke: var(--admin-line); fill: none; }
+  .admin-chart-views { stroke: var(--color-blue-600); }
+  .admin-chart-users { stroke: var(--color-green-600); }
+  .admin-chart-data { padding: 16px 24px; }
+  .admin-chart-data summary { cursor: pointer; color: var(--color-blue-700); }
+  .admin-report-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; }
+  .admin-markdown-preview { width: 100%; min-height: 220px; background: white; border: 1px solid var(--admin-line); }
+  .admin dialog { padding: 28px; width: min(480px,calc(100% - 32px)); border: 1px solid var(--admin-line); border-radius: 10px; margin: auto; }
+  .admin dialog::backdrop { background: rgb(15 23 42 / .4); }
+  .admin dialog p { color: var(--admin-muted); margin: 16px 0 24px; }
+  .admin dialog .admin-actions { justify-content: flex-end; }
+  .admin-skip { position: fixed; left: 16px; top: -100px; z-index: 10; background: white; padding: 12px; }
+  .admin-skip:focus { top: 12px; }
+  .admin-mobile-nav { display: none; }
+  @media (max-width: 1050px) { .admin-main { padding: 24px; } .admin-stats { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+  @media (max-width: 760px) {
+    .admin-sidebar { display: none; }
+    .admin-workspace { margin-left: 0; }
+    .admin-topbar { padding: 12px 16px; flex-wrap: wrap; gap: 12px; }
+    .admin-topbar form[role=search] { order: 3; width: 100%; }
+    .admin-topbar input { width: 100%; min-width: 0; }
+    .admin-main { padding: 24px 16px; gap: 20px; }
+    .admin h1 { font-size: 25px; }
+    .admin-mobile-nav { display: block; }
+    .admin-mobile-nav summary { cursor: pointer; padding: 10px 0; }
+    .admin-mobile-nav nav { display: grid; position: absolute; z-index: 5; left: 16px; top: 60px; max-height: 70dvh; overflow: auto; background: white; border: 1px solid var(--admin-line); border-radius: 8px; padding: 12px; width: 250px; }
+    .admin-mobile-nav a { padding: 12px; }
+    .admin-filters { padding: 16px; gap: 12px; }
+    .admin-filters label:first-child { flex: 1; min-width: 150px; }
+    .admin-filters input { width: 100%; }
+    .admin :is(th,td) { padding: 14px 12px; }
+    .admin-report-grid { grid-template-columns: 1fr; }
+    .admin-stats { gap: 12px; }
+    .admin-stats section { padding: 16px; }
+    .admin-inline-help { flex-wrap: wrap; gap: 10px; }
+    .admin-record-form fieldset { padding-inline: 18px; }
+    .admin-table-footer { padding: 16px; flex-wrap: wrap; }
+    .admin-field textarea[name=text] { font-size: 16px; }
+  }
+}

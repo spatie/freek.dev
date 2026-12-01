@@ -726,4 +726,87 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
             .unwrap()
             .contains("Submitted MySQL guide")
     );
+    let admin = app
+        .scope(async || {
+            create!(freek_dev::models::User {
+                name: "Admin fixture",
+                email: "freek@spatie.be",
+                password: laravel::hash::PasswordHash::from("unusable-fixture-password"),
+                admin: false,
+            })
+            .await
+        })
+        .await
+        .unwrap();
+    for (slug, input, expected) in [
+        (
+            "posts",
+            serde_json::json!({"title":"Admin MySQL draft","text":"**Persisted** Markdown","tags":"mysql, rust","publish_date":"2026-12-07T14:23:41"}),
+            "Admin MySQL draft",
+        ),
+        (
+            "links",
+            serde_json::json!({"title":"Admin link","url":"https://example.test/admin"}),
+            "Admin link",
+        ),
+        (
+            "ads",
+            serde_json::json!({"text":"Sponsor fixture","starts_at":"2026-12-01","ends_at":"2026-12-31"}),
+            "Sponsor fixture",
+        ),
+        (
+            "tags",
+            serde_json::json!({"name":"Admin localized tag"}),
+            "Admin localized tag",
+        ),
+        (
+            "talks",
+            serde_json::json!({"title":"Admin talk","location":"Antwerp","presented_at":"2026-11-23"}),
+            "Admin talk",
+        ),
+        (
+            "videos",
+            serde_json::json!({"title":"Admin video","text":"A description","embed":"<iframe></iframe>"}),
+            "Admin video",
+        ),
+        (
+            "newsletter-testimonials",
+            serde_json::json!({"text":"Useful newsletter","author_name":"Admin reader","sort_order":"9","is_active":"true"}),
+            "Admin reader",
+        ),
+        (
+            "users",
+            serde_json::json!({"name":"Admin-created reader","email":"admin-created@example.test"}),
+            "Admin-created reader",
+        ),
+    ] {
+        let response = app
+            .post(format!("/admin/{slug}"))
+            .acting_as(&admin)
+            .form(input.clone())
+            .await;
+        response.assert_status(302);
+        let edit = response.header("location").unwrap();
+        app.get(edit)
+            .acting_as(&admin)
+            .await
+            .assert_ok()
+            .assert_see(expected);
+        app.get(format!("/admin/{slug}"))
+            .acting_as(&admin)
+            .await
+            .assert_ok()
+            .assert_see(expected);
+        let update = edit.trim_end_matches("/edit");
+        app.post(update)
+            .acting_as(&admin)
+            .form(input)
+            .await
+            .assert_status(302);
+        app.post(format!("{update}/delete"))
+            .acting_as(&admin)
+            .await
+            .assert_status(302);
+        app.get(edit).acting_as(&admin).await.assert_status(404);
+    }
 }

@@ -1,3 +1,5 @@
+import './admin.js';
+
 window.addEventListener('load', () => {
   const fonts = document.createElement('link');
   fonts.rel = 'stylesheet';

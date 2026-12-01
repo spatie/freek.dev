@@ -1,5 +1,6 @@
 use laravel::{Application, foundation::ApplicationBuilder};
 
+mod admin;
 mod auth;
 pub mod community;
 mod content;
@@ -162,6 +163,7 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 .lifetime(std::time::Duration::from_secs(604800));
             routing.health("/up");
             routing.web(|route| {
+                admin::routes(route);
                 route.get("/community", community::index);
                 route.get("/community/thanks", community::thanks);
                 route

@@ -80,6 +80,24 @@ impl NewsletterPost {
 
 #[laravel::console::command("newsletter:generate")]
 pub async fn generate(console: &mut Console, client: Inject<Mailcoach>) -> laravel::Result<()> {
+    let result = create_campaign(&client).await?;
+    console.info(format!(
+        "freek.dev newsletter #{} has been created with posts from {} until {}!",
+        result.edition, result.start, result.end
+    ));
+    console.info(format!("Mailcoach URL: {}", result.url));
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct GeneratedNewsletter {
+    pub edition: i64,
+    pub start: String,
+    pub end: String,
+    pub url: String,
+}
+
+pub async fn create_campaign(client: &Mailcoach) -> laravel::Result<GeneratedNewsletter> {
     crate::copy_preview::require_writable()?;
     let page = client
         .campaigns(&ListOptions::default())
@@ -163,20 +181,20 @@ pub async fn generate(console: &mut Console, client: Inject<Mailcoach>) -> larav
         })
         .await
         .map_err(|error| laravel::Error::new(502, error))?;
-    console.info(format!(
-        "freek.dev newsletter #{edition} has been created with posts from {} until {}!",
-        start.date(),
-        now.date()
-    ));
-    console.info(format!(
-        "Mailcoach URL: {}/campaigns/{}",
+    let url = format!(
+        "{}/campaigns/{}",
         config
             .section::<MailcoachConfig>()
             .endpoint
             .trim_end_matches('/'),
         campaign.uuid
-    ));
-    Ok(())
+    );
+    Ok(GeneratedNewsletter {
+        edition,
+        start: start.date().to_string(),
+        end: now.date().to_string(),
+        url,
+    })
 }
 
 async fn posts(

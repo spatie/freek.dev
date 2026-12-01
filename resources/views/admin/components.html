@@ -1,0 +1,30 @@
+{% macro action(url, label, confirm='', danger=false) %}
+<form method="post" action="{{ url }}" {% if confirm %}data-confirm="{{ confirm }}"{% endif %}>{{ csrf_field() }}<button type="submit" class="admin-button {% if danger %}admin-danger{% endif %}">{{ label }}</button></form>
+{% endmacro %}
+
+{% macro field(field, values, errors, users) %}
+<div class="admin-field {% if field.kind == 'checkbox' %}admin-checkbox-field{% endif %}">
+  {% if field.kind == 'checkbox' %}
+  <label for="{{ field.name }}"><input type="checkbox" id="{{ field.name }}" name="{{ field.name }}" value="true" {% if values[field.name] %}checked{% endif %}> {{ field.label }}</label>
+  {% else %}
+  <label for="{{ field.name }}">{{ field.label }}{% if field.required %} <span aria-hidden="true">*</span>{% endif %}</label>
+  {% if field.kind in ['textarea','markdown'] %}
+    {% if field.kind == 'markdown' %}<div class="admin-editor-tools"><span>Markdown</span><button class="admin-text-button" type="button" data-preview="{{ field.name }}">Preview</button></div>{% endif %}
+    <textarea id="{{ field.name }}" name="{{ field.name }}" rows="{% if field.kind == 'markdown' %}12{% else %}5{% endif %}" {% if field.required %}required{% endif %} {% if errors[field.name] %}aria-invalid="true" aria-describedby="error-{{ field.name }}"{% endif %}>{{ values[field.name] or '' }}</textarea>
+    {% if field.kind == 'markdown' %}<label class="admin-help">Attach image or PDF (up to 10 MB)<input type="file" accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" data-attachment="{{ field.name }}"></label><p role="status" data-upload-feedback="{{ field.name }}"></p><iframe class="admin-markdown-preview" title="Markdown preview" sandbox hidden data-preview-output="{{ field.name }}"></iframe>{% endif %}
+  {% elif field.kind == 'user' %}
+    <select id="{{ field.name }}" name="{{ field.name }}"><option value="">None</option>{% for user in users %}<option value="{{ user.id }}" {% if values[field.name]|string == user.id|string %}selected{% endif %}>{{ user.name }}</option>{% endfor %}</select>
+  {% else %}
+    <input id="{{ field.name }}" name="{{ field.name }}" type="{% if field.kind in ['readonly','tags'] %}text{% else %}{{ field.kind }}{% endif %}" value="{{ values[field.name]|default('') if values[field.name] is not none else '' }}" {% if field.kind == 'readonly' %}readonly{% endif %} {% if field.kind == 'datetime-local' %}step="1"{% endif %} {% if field.required %}required{% endif %} {% if errors[field.name] %}aria-invalid="true" aria-describedby="error-{{ field.name }}"{% endif %}>
+  {% endif %}
+  {% endif %}
+  {% if field.name == 'shared_tweet_url' %}<div class="admin-inline-help"><p>Paste an X or twitter.com link, then load the tweet. Leave empty for a regular post.</p><button type="button" class="admin-button" data-load-tweet>Load tweet</button></div><p role="status" data-tweet-feedback></p>{% endif %}
+  {% if field.name == 'shared_tweet_text' %}<p class="admin-help">Review before publishing: X may shorten long tweets. You can paste the full text here.</p>{% endif %}
+  {% if field.name == 'avatar_url' and values.avatar_url %}<img src="{{ values.avatar_url }}" alt="Current avatar" class="admin-avatar" referrerpolicy="no-referrer">{% endif %}
+  {% if errors[field.name] %}<p class="admin-error" id="error-{{ field.name }}">{{ errors[field.name] }}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro report_table(title, columns, rows, description='') %}
+<section class="admin-panel"><div class="admin-panel-heading"><h2>{{ title }}</h2>{% if description %}<p>{{ description }}</p>{% endif %}</div><div class="admin-table-scroll"><table><thead><tr>{% for column in columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead><tbody>{% for row in rows %}<tr>{% for cell in row %}<td>{% if cell is mapping %}{% if cell.url %}<a href="{{ cell.url }}" target="_blank" rel="noopener noreferrer">{{ cell.text }}</a>{% else %}{{ cell.text }}{% endif %}{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ columns|length }}" class="admin-empty">No data for this period.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endmacro %}

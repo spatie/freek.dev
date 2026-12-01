@@ -1,0 +1,15 @@
+{% extends 'blog::admin.layout' %}
+{% from 'blog::admin.components' import field, action %}
+{% block title %}{{ 'Edit' if id else 'Create' }} {{ resource.singular }}{% endblock %}
+{% block content %}
+<a class="admin-breadcrumb" href="/admin/{{ resource.slug }}">{{ resource.label }} /</a>
+<div class="admin-page-heading"><h1>{{ 'Edit' if id else 'Create' }} {{ resource.singular }}</h1><div class="admin-actions">{% if values.preview %}<a class="admin-button" href="{{ values.preview }}" target="_blank" rel="noopener noreferrer">Preview ↗</a>{% endif %}{% if id and resource.slug == 'posts' %}{{ action('/admin/posts/' ~ id ~ '/schedule','Schedule') }}{% endif %}</div></div>
+{% if errors %}<p class="admin-error-summary" role="alert">The record was not saved. Check the fields below.</p>{% endif %}
+{% if id and resource.slug == 'links' and values.status == 'pending' %}<section class="admin-moderation admin-panel"><h2>Moderate submission</h2><div class="admin-actions">{{ action('/admin/links/' ~ id ~ '/approve-and-create-post','Approve and create post','Approve this link and create a scheduled draft post?') }}{{ action('/admin/links/' ~ id ~ '/approve','Approve','Approve this link and notify its author?') }}{{ action('/admin/links/' ~ id ~ '/reject','Reject','Reject this submitted link?') }}</div></section>{% endif %}
+<form action="/admin/{{ resource.slug }}{% if id %}/{{ id }}{% endif %}" method="post" class="admin-record-form" data-record-form>
+  {{ csrf_field() }}
+  {% for section in sections %}<fieldset class="admin-panel"><legend>{{ section }}</legend><div class="admin-fields">{% for item in resource.fields %}{% if item.section == section %}{{ field(item, values, errors, users) }}{% endif %}{% endfor %}</div></fieldset>{% endfor %}
+  <div class="admin-form-actions"><button class="admin-button admin-primary" type="submit">{{ 'Save changes' if id else 'Create ' ~ resource.singular }}</button>{% if not id and resource.slug == 'posts' %}<button class="admin-button" name="intent" value="schedule" type="submit">Create and schedule</button>{% endif %}<a class="admin-button" href="/admin/{{ resource.slug }}">Cancel</a><p class="admin-help">Cmd/Ctrl + Enter to save</p></div>
+</form>
+{% if id %}<div class="admin-delete-zone">{{ action('/admin/' ~ resource.slug ~ '/' ~ id ~ '/delete','Delete ' ~ resource.singular,'Delete this ' ~ resource.singular ~ '? This cannot be undone.',true) }}</div>{% endif %}
+{% endblock %}

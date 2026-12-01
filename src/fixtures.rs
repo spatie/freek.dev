@@ -106,6 +106,32 @@ pub async fn schema() -> laravel::Result<()> {
         .await?;
     connection
         .schema()
+        .create("ads", |table| {
+            table.id();
+            table.text("text");
+            table.text("html").nullable();
+            table.string("display_on_url").nullable();
+            table.date("starts_at");
+            table.date("ends_at");
+            table.timestamps();
+        })
+        .await?;
+    connection
+        .schema()
+        .create("newsletter_testimonials", |table| {
+            table.id();
+            table.text("text");
+            table.string("author_name");
+            table.string("author_title").nullable();
+            table.string("author_url").nullable();
+            table.string("avatar_url").nullable();
+            table.boolean("is_active").default(true);
+            table.integer("sort_order").default(0);
+            table.timestamps();
+        })
+        .await?;
+    connection
+        .schema()
         .create("talks", |table| {
             table.id();
             table.string("title");

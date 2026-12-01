@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow"><meta name="referrer" content="same-origin">
+  <title>{% block title %}Admin{% endblock %} · freek.dev</title>
+  <link rel="stylesheet" href="/build/app.css"><script type="module" src="/build/app.js"></script>
+</head>
+<body class="admin">
+  <a class="admin-skip" href="#main">Skip to content</a>
+  <aside class="admin-sidebar">
+    <a class="admin-brand" href="/admin/posts">freek.dev <span>Admin</span></a>
+    <nav aria-label="Admin navigation">
+      <a href="/admin/dashboard">Dashboard</a>
+      {% for group in ['Content', 'Other', 'Users'] %}
+      <h2>{{ group }}</h2>
+      {% for item in resources %}{% if item.group == group %}
+      <a href="/admin/{{ item.slug }}" {% if resource and item.slug == resource.slug %}aria-current="page"{% endif %}>{{ item.label }}</a>
+      {% endif %}{% endfor %}
+      {% if group == 'Content' %}<a href="/admin/analytics">Analytics</a><a href="/admin/generate-newsletter">Generate newsletter</a>{% endif %}
+      {% endfor %}
+    </nav>
+    <a class="admin-site-link" href="/">View website ↗</a>
+  </aside>
+  <div class="admin-workspace">
+    <header class="admin-topbar">
+      <details class="admin-mobile-nav"><summary>Navigation</summary><nav aria-label="Mobile admin navigation"><a href="/admin/dashboard">Dashboard</a>{% for item in resources %}<a href="/admin/{{ item.slug }}">{{ item.label }}</a>{% endfor %}<a href="/admin/analytics">Analytics</a><a href="/admin/generate-newsletter">Generate newsletter</a></nav></details>
+      <form action="/admin/search" method="get" role="search"><label class="sr-only" for="global-search">Search admin</label><input type="search" id="global-search" name="q" placeholder="Search admin…" value="{{ listing.q if listing else '' }}"><button type="submit" class="admin-button">Search</button></form>
+      <form action="/logout" method="post">{{ csrf_field() }}<button class="admin-text-button" type="submit">Sign out</button></form>
+    </header>
+    <main id="main" class="admin-main">
+      {% if session('status') %}<p class="admin-notice" role="status">{{ session('status') }}</p>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  <dialog id="admin-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-description"><form method="dialog"><h2 id="confirm-title">Confirm action</h2><p id="confirm-description"></p><div class="admin-actions"><button value="cancel" class="admin-button">Cancel</button><button value="confirm" class="admin-button admin-primary">Confirm</button></div></form></dialog>
+</body>
+</html>
