@@ -61,6 +61,8 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/copy-venv"
           "$RUNNER_TEMP/copy-venv/bin/pip" install -r scripts/requirements-copy.txt
+          # Loopback MySQL 8 uses RSA authentication; Cloud connections require verified TLS instead.
+          "$RUNNER_TEMP/copy-venv/bin/pip" install cryptography==50.0.2
           PYTHONDONTWRITEBYTECODE=1 "$RUNNER_TEMP/copy-venv/bin/python" tests/cloud_copy.py
       - name: Exercise original-DDL copy and cleanup on disposable MySQL
         env:
