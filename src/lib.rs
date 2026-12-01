@@ -17,6 +17,7 @@ pub mod popular;
 mod posts;
 mod redirects;
 mod registration;
+mod response_cache;
 mod schedules;
 mod search;
 mod topics;
@@ -159,6 +160,10 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 "blog"
             };
             let cache = spatie_responsecache::ResponseCache::new(&config.cache.default, namespace)
+                .profile(response_cache::PublicBlog {
+                    read_only: config.section::<copy_preview::CopyPreview>().enabled,
+                })
+                .hasher(response_cache::AllHeaders)
                 .lifetime(std::time::Duration::from_secs(604800));
             routing.health("/up");
             routing.web(|route| {

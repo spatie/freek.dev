@@ -21,8 +21,8 @@ spatie-laravel-tags = { git = "https://github.com/spatie/laravel-tags-rust", rev
 spatie-laravel-translatable = { git = "https://github.com/spatie/laravel-translatable-rust", rev = "f08b73a77b4bc330bcea25c2e04c11b29aab2e56" }
 spatie-feed = { git = "https://github.com/spatie/laravel-feed-rust", rev = "453db64d22a8ed539514a20e674a880cdc659c59" }
 spatie-laravel-missing-page-redirector = { git = "https://github.com/spatie/laravel-missing-page-redirector-rust", rev = "2b8448ad4c8cffa35f1706fd98b76a2bb2469c18" }
-spatie-site-search = { git = "https://github.com/spatie/laravel-site-search-rust", rev = "52281a2ccf53ce2ebd558bdc5beb0b03b5f993b7", default-features = false, features = ["database-mysql", "database-sqlite"] }
-spatie-laravel-responsecache = { git = "https://github.com/spatie/laravel-responsecache-rust", rev = "573c8df6a563ac5bbe0ff76a716a0c0c26cd6f37" }
+spatie-laravel-site-search = { git = "https://github.com/spatie/laravel-site-search-rust", rev = "39e52d92d42bda5e9ae5ceaff35d5e89edc7cb2a", default-features = false, features = ["database-mysql", "database-sqlite"] }
+spatie-laravel-responsecache = { git = "https://github.com/spatie/laravel-responsecache-rust", rev = "b0fe729e2761c40575bc073c710ea421bc7387e5" }
 spatie-laravel-suspicious-login = { git = "https://github.com/spatie/laravel-suspicious-login-rust", rev = "058a928e8ddb413b315559da96c488d9e489697e", default-features = false, features = ["mysql", "sqlite"] }
 spatie-laravel-honeypot = { git = "https://github.com/spatie/laravel-honeypot-rust", rev = "21af2622c069d9fa453e5e65761b967a0527b27d" }
 spatie-mailcoach-sdk = { git = "https://github.com/spatie/laravel-mailcoach-sdk-rust", rev = "f7fa51f4689132c258c2528b8b1fec882df6f1db" }
