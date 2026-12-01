@@ -346,7 +346,7 @@ pub(crate) async fn verify_no_copy(
 }
 
 pub(crate) async fn verify_migrations(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
-    let mut expected: BTreeSet<String> = include_str!("../database/source/mysql-schema.sql")
+    let mut expected: BTreeSet<String> = include_str!("../../database/source/mysql-schema.sql")
         .lines()
         .filter(|line| line.starts_with("INSERT INTO `migrations`"))
         .filter_map(|line| line.split('\'').nth(1).map(String::from))

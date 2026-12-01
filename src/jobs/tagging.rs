@@ -69,7 +69,7 @@ async fn generate(id: i64, config: &TaggingConfig) -> laravel::Result<()> {
         .collect::<Vec<_>>()
         .join(", ");
     let instructions =
-        include_str!("../resources/post-tagger.txt").replace("{existing_tags}", &tags);
+        include_str!("../../resources/post-tagger.txt").replace("{existing_tags}", &tags);
     let text = scraper::Html::parse_fragment(post.text.as_deref().unwrap_or_default())
         .root_element()
         .text()

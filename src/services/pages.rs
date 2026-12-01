@@ -170,7 +170,7 @@ pub async fn static_page(request: Request) -> laravel::Result<View> {
 
 pub async fn music() -> laravel::Result<View> {
     let releases: serde_json::Value =
-        serde_json::from_str(include_str!("../resources/music.json"))?;
+        serde_json::from_str(include_str!("../../resources/music.json"))?;
     Ok(view("blog::music", data! { releases, path => "/music" }))
 }
 

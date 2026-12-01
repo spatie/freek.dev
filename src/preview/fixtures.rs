@@ -6,17 +6,17 @@ use spatie_tags::{HasTags, Tags};
 
 use crate::models::Post;
 
-#[path = "../database/migrations/2026_12_01_000007_create_copy_preview_state.rs"]
+#[path = "../../database/migrations/2026_12_01_000007_create_copy_preview_state.rs"]
 mod copy_state;
-#[path = "../database/migrations/2026_11_30_000003_create_rust_cache.rs"]
+#[path = "../../database/migrations/2026_11_30_000003_create_rust_cache.rs"]
 mod native_cache;
-#[path = "../database/migrations/2026_11_30_000004_create_rust_schedule_monitor.rs"]
+#[path = "../../database/migrations/2026_11_30_000004_create_rust_schedule_monitor.rs"]
 mod native_monitor;
-#[path = "../database/migrations/2026_11_30_000002_create_native_package_storage.rs"]
+#[path = "../../database/migrations/2026_11_30_000002_create_native_package_storage.rs"]
 mod native_packages;
-#[path = "../database/migrations/2026_11_30_000001_create_rust_queues.rs"]
+#[path = "../../database/migrations/2026_11_30_000001_create_rust_queues.rs"]
 mod native_queue;
-#[path = "../database/migrations/2026_11_30_000000_create_rust_sessions.rs"]
+#[path = "../../database/migrations/2026_11_30_000000_create_rust_sessions.rs"]
 mod native_sessions;
 
 #[laravel::console::command("flare:test-isolated")]
@@ -243,11 +243,13 @@ pub async fn cloud_command(console: &mut Console) -> laravel::Result<()> {
     // The retained source dump contains DROP statements: never import into a populated database.
     laravel::abort_unless(tables == Some(0), 409)?;
     connection
-        .query(include_str!("../database/source/mysql-schema.sql"))
+        .query(include_str!("../../database/source/mysql-schema.sql"))
         .unprepared()
         .await?;
     connection
-        .query(include_str!("../tests/fixtures/mysql-source-additions.sql"))
+        .query(include_str!(
+            "../../tests/fixtures/mysql-source-additions.sql"
+        ))
         .unprepared()
         .await?;
     migrate_storage(connection).await?;
