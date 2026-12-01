@@ -644,6 +644,14 @@ class NativeFixtureReopenTests(unittest.TestCase):
                 self.assertEqual(copy.query(connection, f"SELECT COUNT(*) FROM `{table}`"), ((0,),), table)
             self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM posts WHERE preview_secret REGEXP '^[A-F0-9]{64}$'"), ((3,),))
             self.assertNotEqual(command("fixtures:reset-preview").returncode, 0, "Reset also requires closed readiness")
+            result = subprocess.run(
+                ["cargo", "test", "--lib", "--all-features", "--locked", "--offline",
+                 "fixture_index::tests::operator_refuses_drift_then_indexes_only_verified_fixture_pages",
+                 "--", "--ignored"],
+                env={**environment, "BLOG_FIXTURE_INDEX_TEST_MYSQL_URL": environment["DATABASE_URL"]},
+                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout.decode() + result.stderr.decode())
 
 
 if __name__ == "__main__":

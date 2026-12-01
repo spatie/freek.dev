@@ -53,6 +53,7 @@ pub fn command_allowed(config: &Config, arguments: &[String]) -> bool {
         || arguments == ["migrate", "--force"]
         || arguments == ["fixtures:reopen-preview"]
         || arguments == ["fixtures:reset-preview"]
+        || (cfg!(feature = "fixtures") && arguments == ["fixtures:index-preview"])
 }
 
 pub fn validate(config: &Config) -> laravel::Result<()> {

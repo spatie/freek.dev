@@ -632,6 +632,7 @@ fn copy_binary_refuses_worker_scheduler_and_provider_commands_before_boot() {
         vec!["site-search:crawl", "--sync"],
         vec!["fixtures:reopen-preview", "--force"],
         vec!["fixtures:reset-preview", "--force"],
+        vec!["fixtures:index-preview", "--force"],
     ] {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_freek-dev"))
             .env("BLOG_READONLY_COPY", "1")

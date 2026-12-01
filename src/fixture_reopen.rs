@@ -4,14 +4,15 @@ use laravel::db::sqlx::AssertSqlSafe;
 use laravel::{console::Console, db};
 use sha2::{Digest, Sha256};
 
-const APP_URL: &str = "https://freek-dev-rust-private-blog-checkpoint-rw3phi.laravel.cloud";
-const DATABASE: &str = "freek_migration_test_cloud";
+pub(crate) const APP_URL: &str =
+    "https://freek-dev-rust-private-blog-checkpoint-rw3phi.laravel.cloud";
+pub(crate) const DATABASE: &str = "freek_migration_test_cloud";
 const CLUSTER: &str = "db-a35a0020-6b68-4cf9-8516-c3ce3350cc03";
-const TABLES: &str = "ads cache cache_locks failed_jobs job_batches links login_attempts media migrations monitored_feeds monitored_scheduled_task_log_items monitored_scheduled_tasks newsletter_campaigns newsletter_testimonials password_reset_tokens password_resets personal_access_tokens posts redirects response_cache seen_feed_items sessions site_search_configs site_search_documents taggables tags talks users videos webhook_calls rust_cache rust_cache_locks rust_jobs rust_failed_jobs rust_job_batches rust_job_batch_jobs rust_sessions rust_monitored_scheduled_tasks rust_monitored_scheduled_task_log_items suspicious_login_attempts site_search_pages site_search_terms site_search_metadata site_search_fulltext rust_copy_preview_state rust_copy_transfers";
+pub(crate) const TABLES: &str = "ads cache cache_locks failed_jobs job_batches links login_attempts media migrations monitored_feeds monitored_scheduled_task_log_items monitored_scheduled_tasks newsletter_campaigns newsletter_testimonials password_reset_tokens password_resets personal_access_tokens posts redirects response_cache seen_feed_items sessions site_search_configs site_search_documents taggables tags talks users videos webhook_calls rust_cache rust_cache_locks rust_jobs rust_failed_jobs rust_job_batches rust_job_batch_jobs rust_sessions rust_monitored_scheduled_tasks rust_monitored_scheduled_task_log_items suspicious_login_attempts site_search_pages site_search_terms site_search_metadata site_search_fulltext rust_copy_preview_state rust_copy_transfers";
 // Source DDL owns the PHP tables; native migrations 000000/000001/000003 own their
 // Rust counterparts. Both rate limiters keep counters in their cache store, not login history.
 // Durable accounts, API tokens, security history, schedule definitions and content are not runtime.
-const RUNTIME_TABLES: [&str; 15] = [
+pub(crate) const RUNTIME_TABLES: [&str; 15] = [
     "cache",
     "cache_locks",
     "response_cache",
@@ -51,7 +52,7 @@ impl std::fmt::Display for FixtureRejection {
 
 impl std::error::Error for FixtureRejection {}
 
-fn require(condition: bool, message: &'static str) -> laravel::Result<()> {
+pub(crate) fn require(condition: bool, message: &'static str) -> laravel::Result<()> {
     if !condition {
         return Err(laravel::Error::new(500, FixtureRejection(message)));
     }
@@ -310,7 +311,7 @@ async fn verify_and_reopen(console: &mut Console, reset: bool) -> laravel::Resul
     Ok(())
 }
 
-async fn verify_no_copy(
+pub(crate) async fn verify_no_copy(
     tx: &mut db::AnyTransaction<'_>,
     console: &mut Console,
 ) -> laravel::Result<()> {
@@ -344,7 +345,7 @@ async fn verify_no_copy(
     Ok(())
 }
 
-async fn verify_migrations(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
+pub(crate) async fn verify_migrations(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
     let mut expected: BTreeSet<String> = include_str!("../database/source/mysql-schema.sql")
         .lines()
         .filter(|line| line.starts_with("INSERT INTO `migrations`"))
@@ -365,7 +366,7 @@ async fn verify_migrations(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<(
     require(expected.is_empty(), "Pending native migration")
 }
 
-async fn verify_posts(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
+pub(crate) async fn verify_posts(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
     let rows = tx
         .query("SELECT * FROM posts ORDER BY id FOR UPDATE")
         .select()
@@ -411,7 +412,7 @@ async fn verify_posts(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn verify_tags(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
+pub(crate) async fn verify_tags(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
     let rows = tx
         .query("SELECT * FROM tags ORDER BY id FOR UPDATE")
         .select()
