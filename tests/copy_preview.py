@@ -500,6 +500,7 @@ class NativeFixtureReopenTests(unittest.TestCase):
         environment["BLOG_READONLY_COPY"] = "true"
         with fixture.connect() as connection:
             copy.query(connection, "UPDATE rust_copy_preview_state SET ready=FALSE")
+            copy.query(connection, "INSERT INTO password_reset_tokens (email,token,created_at) VALUES ('synthetic-reset-one','not-a-token-one',NOW()),('unclassified-reset-two','not-a-token-two','2000-01-01')")
             baseline = copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id")
 
             def rejected(overrides=None, reason=None):
@@ -511,6 +512,7 @@ class NativeFixtureReopenTests(unittest.TestCase):
                 for private_value in ("real@example.invalid", "unknown_private_state", "sensitive_provenance"):
                     self.assertNotIn(private_value, output)
                 self.assertEqual(copy.query(connection, "SELECT ready FROM rust_copy_preview_state"), ((0,),))
+                self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM password_reset_tokens"), ((2,),))
                 self.assertEqual(copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id"), baseline)
 
             rejected({"APP_URL": "https://freek.dev"})
@@ -519,6 +521,7 @@ class NativeFixtureReopenTests(unittest.TestCase):
             for change, undo, reason in [
                 ("INSERT INTO rust_copy_transfers VALUES ('partial-fixture-transfer')", "DELETE FROM rust_copy_transfers", "Copy ledger is not empty"),
                 ("INSERT INTO users (id,name,email,password) VALUES (1,'Not a fixture','real@example.invalid','private')", "DELETE FROM users", "Required-empty fixture table rejected: users"),
+                ("INSERT INTO password_resets (email,token) VALUES ('legacy-auth-sentinel','not-a-token')", "DELETE FROM password_resets", "Required-empty fixture table rejected: password_resets"),
                 ("UPDATE posts SET html='<p>Real or ambiguous content</p>' WHERE id=1", None, "Synthetic post provenance differs"),
                 ("DELETE FROM migrations WHERE migration='2026_12_01_000008_upgrade_native_search'", None, "Migration inventory differs"),
                 ("CREATE TABLE unknown_private_state (id INT PRIMARY KEY)", "DROP TABLE unknown_private_state", "unrecognized table count 1"),
@@ -533,6 +536,9 @@ class NativeFixtureReopenTests(unittest.TestCase):
                     if change.startswith("UPDATE posts"):
                         baseline = copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id")
                     rejected(reason=reason)
+                    for table in ("users", "password_resets"):
+                        if change.startswith("INSERT INTO " + table + " "):
+                            self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM " + table), ((1,),))
                     baseline = current
                     if undo:
                         copy.query(actor, undo)
@@ -545,6 +551,12 @@ class NativeFixtureReopenTests(unittest.TestCase):
                 rejected(reason="Database/configuration operation failed at the last reported check")
             finally:
                 copy.query(connection, "ALTER TABLE migrations CHANGE sensitive_provenance migration VARCHAR(255) NOT NULL")
+            # Fail after reset-token deletion, proving the surrounding transaction restores it.
+            copy.query(connection, "ALTER TABLE posts ADD CONSTRAINT fixture_secret_length CHECK (CHAR_LENGTH(preview_secret)<64)")
+            try:
+                rejected(reason="Database/configuration operation failed at the last reported check")
+            finally:
+                copy.query(connection, "ALTER TABLE posts DROP CONSTRAINT fixture_secret_length")
             for host in [cloud.TARGET_HOST, cloud.TARGET_CLUSTER + ".eu-central-1.db.laravel.cloud"]:
                 lock = "freek-copy:" + hashlib.sha256(f"{host}:3306/{name}".encode()).hexdigest()[:40]
                 self.assertEqual(copy.query(connection, "SELECT GET_LOCK(%s,0)", (lock,)), ((1,),))
@@ -563,6 +575,8 @@ class NativeFixtureReopenTests(unittest.TestCase):
             self.assertEqual(copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id"), baseline)
             self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM posts WHERE preview_secret REGEXP '^[A-F0-9]{64}$'"), ((3,),))
             self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM rust_cache"), ((0,),))
+            self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM password_reset_tokens"), ((0,),))
+            self.assertIn("reset tokens removed=2; reset tokens remaining=0; readiness=true", result.stdout.decode() + result.stderr.decode())
             self.assertNotEqual(command("fixtures:reopen-preview").returncode, 0, "Already-open state is not a force-reopen path")
 
 

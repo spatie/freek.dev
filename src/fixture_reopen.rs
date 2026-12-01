@@ -130,6 +130,7 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
                 | "taggables"
                 | "migrations"
                 | "rust_copy_preview_state"
+                | "password_reset_tokens"
                 | "cache"
                 | "response_cache"
                 | "rust_cache"
@@ -175,7 +176,19 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
             "Native schema upgrade missing",
         )?;
     }
-    // Only already-proven synthetic fixtures reach these sanitation writes; no content is reset.
+    // Reset-token deletion is explicitly approved for this isolated target regardless of provenance.
+    // All other fixture, schema and ownership gates must pass before any sanitation writes.
+    let reset_tokens = tx
+        .query("DELETE FROM password_reset_tokens")
+        .delete()
+        .await?;
+    require(
+        tx.query("SELECT COUNT(*) FROM password_reset_tokens")
+            .scalar::<i64>()
+            .await?
+            == Some(0),
+        "Reset-token sanitation failed",
+    )?;
     tx.query("UPDATE posts SET preview_secret=UPPER(SHA2(RANDOM_BYTES(32),256))")
         .update()
         .await?;
@@ -203,6 +216,9 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
         .update()
         .await?;
     tx.commit().await?;
+    console.info(format!(
+        "Committed isolated preview sanitation: reset tokens removed={reset_tokens}; reset tokens remaining=0; readiness=true."
+    ));
     Ok(())
 }
 
