@@ -3,7 +3,7 @@ use laravel::config::database::ConnectionConfig;
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use spatie_tags::{HasTags, Tags};
+use spatie_tags::{HasTags, TagQuery, Tags};
 
 #[path = "../database/migrations/2026_12_01_000007_create_copy_preview_state.rs"]
 mod copy_state;
@@ -357,6 +357,17 @@ async fn registration_honeypot_rejects_filled_fields_and_tampered_timing_without
     let mail = app.scope(async || laravel::mail::fake()).await;
     let page = app.get("/register").await;
     let fields = registration_fields(&page, "bot@example.test");
+    app.post("/register")
+        .form(&fields)
+        .await
+        .assert_status(422)
+        .assert_guest();
+    app.post("/register")
+        .header("content-type", "text/plain")
+        .body("unsupported body")
+        .await
+        .assert_status(415)
+        .assert_guest();
     app.travel(std::time::Duration::from_secs(2));
     let mut spam = fields.clone();
     spam.iter_mut()
@@ -1361,6 +1372,21 @@ async fn topics_count_only_visible_posts_and_use_the_php_morph_alias() {
 
     app.scope(async || {
         let tags = Tags::new("en")?;
+        let mut php = tags.find("php", None).await?.unwrap();
+        let dutch = Tags::new("nl")?;
+        dutch.rename(&mut php, "Nederlands PHP").await?;
+        assert_eq!(tags.find("php", None).await?.unwrap().id, php.id);
+        assert_eq!(
+            dutch.find("nederlands-php", None).await?.unwrap().id,
+            php.id
+        );
+        assert_eq!(
+            Post::query()
+                .with_any_tag_names(&dutch, &["Nederlands PHP"], None)
+                .count()
+                .await?,
+            3
+        );
         for (id, names) in [
             (1, vec!["php", "laravel", "less-common", "more-common"]),
             (2, vec!["more-common", "ai"]),
@@ -1559,6 +1585,71 @@ async fn legacy_redirects_are_dynamic_and_do_not_capture_extra_segments() {
         .await
         .assert_status(302)
         .assert_header("location", "/about");
+}
+
+#[tokio::test]
+async fn login_with_disabled_providers_ignores_cached_location_and_reputation() {
+    use laravel::time::ToSpan;
+    use spatie_suspicious_login::drivers::{Location, Reputation};
+
+    let app = app().await;
+    let http = app
+        .scope(async || laravel::http::client::fake().prevent_stray_requests())
+        .await;
+    let _mail = app.scope(async || laravel::mail::fake()).await;
+    app.scope(async || {
+        laravel::cache::put(
+            "suspicious-login:location:81.82.83.84",
+            Some(Location {
+                country: "BE".into(),
+                city: Some("Antwerp".into()),
+                latitude: Some(51.22),
+                longitude: Some(4.4),
+            }),
+            1.hours(),
+        )
+        .await?;
+        laravel::cache::put(
+            "suspicious-login:reputation:81.82.83.84",
+            Reputation {
+                tor: true,
+                abuse_score: Some(100),
+            },
+            1.hours(),
+        )
+        .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.post("/login")
+        .with_ip([81, 82, 83, 84])
+        .header("user-agent", "Mozilla/5.0 Chrome/142.0 Safari/537.36")
+        .form(serde_json::json!({"email":"reader@example.test","password":"fixture-password"}))
+        .await
+        .assert_status(302)
+        .assert_authenticated();
+    app.scope(async || {
+        let monitor =
+            laravel::container::resolve::<spatie_suspicious_login::SuspiciousLogin>().await?;
+        let attempts = monitor.attempts_for::<freek_dev::models::User>(&1).await?;
+        assert_eq!(attempts.len(), 1);
+        assert!(attempts[0].location.is_none());
+        assert!(!attempts[0].blocked);
+        assert_eq!(attempts[0].risk_score, Some(0));
+        assert_eq!(
+            laravel::config()
+                .section::<spatie_suspicious_login::Config>()
+                .reputation
+                .check("81.82.83.84".parse().unwrap())
+                .await?,
+            Reputation::default()
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    http.assert_nothing_sent();
 }
 
 #[tokio::test]

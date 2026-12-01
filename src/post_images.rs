@@ -169,7 +169,7 @@ pub async fn image(
     if !enabled() {
         let metadata = match service.metadata(&filename).await {
             Ok(metadata) => metadata,
-            Err(spatie_og_image::Error::Invalid(_)) => {
+            Err(spatie_og_image::Error::Invalid(_) | spatie_og_image::Error::NotFound) => {
                 return Ok(StatusCode::NOT_FOUND.into_response());
             }
             Err(error) => return Err(error.into()),

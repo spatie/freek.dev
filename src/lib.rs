@@ -71,6 +71,10 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                     .get("SITE_SEARCH_ALLOW_PRIVATE_NETWORKS")
                     .unwrap_or(false),
             });
+            config.set(spatie_site_search::Config {
+                register_crawl_command: false,
+                ..Default::default()
+            });
             config.set(newsletter::NewsletterConfig {
                 email_list_uuid: env.get("MAILCOACH_EMAIL_LIST_UUID").unwrap_or_default(),
             });
@@ -83,7 +87,6 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
             if domain.starts_with("https://") || domain.starts_with("http://") {
                 mailcoach = mailcoach.api_base_url(domain);
             }
-            // Override the generic provider's API_TOKEN default; that key belongs to the SDK here.
             config.set(mailcoach.clone());
             config.mail.add_mailer("mailcoach", mailcoach);
             config.set(popular::AnalyticsConfig {
@@ -134,13 +137,6 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 laravel::rate_limit::Limit::per(1, std::time::Duration::from_secs(20)),
             ));
             config.set(og);
-            if let Some(endpoint) = env.get::<String>("MAILCOACH_API_ENDPOINT") {
-                let mut mailcoach = config
-                    .section::<spatie_mailcoach_sdk::MailcoachConfig>()
-                    .clone();
-                mailcoach.endpoint = endpoint;
-                config.set(mailcoach);
-            }
             let mut monitoring = config.section::<spatie_suspicious_login::Config>().clone();
             if env.get::<String>("SUSPICIOUS_LOGIN_GEOLOCATION").is_none() {
                 monitoring.geolocation = spatie_suspicious_login::drivers::Geolocation::disabled();
@@ -154,7 +150,7 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
         .with_providers(move |providers| {
             providers.add(spatie_translatable::service_provider());
             providers.add(spatie_suspicious_login::service_provider());
-            providers.add(spatie_mailcoach_sdk::MailcoachServiceProvider);
+            providers.add(spatie_mailcoach_sdk::service_provider());
             providers.add(spatie_mailcoach_mailer::service_provider());
             providers.add(spatie_og_image::service_provider(
                 og_defaults,

@@ -597,6 +597,9 @@ async fn post_images_queue_once_stream_storage_and_reuse_publication_snapshot() 
         .assert_header("cache-control", "no-store");
     app.get(&path).await.assert_status(302);
     app.get("/og-image/unknown.jpeg").await.assert_not_found();
+    app.get(format!("{}.unsupported", path.rsplit_once('.').unwrap().0))
+        .await
+        .assert_not_found();
     app.scope(async || {
         assert_eq!(
             laravel::db::table("rust_jobs")

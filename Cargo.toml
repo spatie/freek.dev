@@ -18,24 +18,24 @@ hmac = "0.13"
 hex = "0.4"
 url = "2"
 spatie-markdown = { git = "https://github.com/spatie/laravel-markdown-rust", rev = "6e74330c654c7f4d90cef63e146f6ba5fb10b42f" }
-spatie-laravel-tags = { git = "https://github.com/spatie/laravel-tags-rust", rev = "adb49588ff1c0a68b1d1874a6be697493a7c5117" }
-spatie-laravel-translatable = { git = "https://github.com/spatie/laravel-translatable-rust", rev = "f08b73a77b4bc330bcea25c2e04c11b29aab2e56" }
+spatie-laravel-tags = { git = "https://github.com/spatie/laravel-tags-rust", rev = "30df12785bbb5445b82436bb4de6efd177acb436" }
+spatie-laravel-translatable = { git = "https://github.com/spatie/laravel-translatable-rust", rev = "45a60d428f0e5ee7f492546c3acf4e0436cc7453" }
 spatie-laravel-feed = { git = "https://github.com/spatie/laravel-feed-rust", rev = "92db5475346b7fb3a32a20ac6b9309c0ecf16dfb" }
 spatie-laravel-missing-page-redirector = { git = "https://github.com/spatie/laravel-missing-page-redirector-rust", rev = "2b8448ad4c8cffa35f1706fd98b76a2bb2469c18" }
-spatie-laravel-site-search = { git = "https://github.com/spatie/laravel-site-search-rust", rev = "39e52d92d42bda5e9ae5ceaff35d5e89edc7cb2a", default-features = false, features = ["database-mysql", "database-sqlite"] }
-spatie-laravel-responsecache = { git = "https://github.com/spatie/laravel-responsecache-rust", rev = "51911957902d0cda567146eefa201fda8f35c92b" }
-spatie-laravel-suspicious-login = { git = "https://github.com/spatie/laravel-suspicious-login-rust", rev = "058a928e8ddb413b315559da96c488d9e489697e", default-features = false, features = ["mysql", "sqlite"] }
-spatie-laravel-honeypot = { git = "https://github.com/spatie/laravel-honeypot-rust", rev = "21af2622c069d9fa453e5e65761b967a0527b27d" }
-spatie-mailcoach-sdk = { git = "https://github.com/spatie/laravel-mailcoach-sdk-rust", rev = "f7fa51f4689132c258c2528b8b1fec882df6f1db" }
-spatie-laravel-mailcoach-mailer = { git = "https://github.com/spatie/laravel-mailcoach-mailer-rust", rev = "26b16407a68fde0f266340247bba007c1267bd92" }
+spatie-laravel-site-search = { git = "https://github.com/spatie/laravel-site-search-rust", rev = "58d1bdffdc8abd4237a2958fd770ee0100b8d4d7", default-features = false, features = ["database-mysql", "database-sqlite"] }
+spatie-laravel-responsecache = { git = "https://github.com/spatie/laravel-responsecache-rust", rev = "0c3d397d9b73115d3f0cb5eb125934905b0fd936" }
+spatie-laravel-suspicious-login = { git = "https://github.com/spatie/laravel-suspicious-login-rust", rev = "c215cad8b8e3a6e2a9f65eb2581ae0e32a09dd93", default-features = false, features = ["mysql", "sqlite"] }
+spatie-laravel-honeypot = { git = "https://github.com/spatie/laravel-honeypot-rust", rev = "f2e28738e25b73a09731cb65cd7bf02f8799797c" }
+spatie-laravel-mailcoach-sdk = { git = "https://github.com/spatie/laravel-mailcoach-sdk-rust", rev = "83e2b24c21dc57b942eba9ab8ada473efb503aae" }
+spatie-laravel-mailcoach-mailer = { git = "https://github.com/spatie/laravel-mailcoach-mailer-rust", rev = "9e71f23b1ba7b7d5b40479d48943b939b167679d" }
 spatie-laravel-analytics = { git = "https://github.com/spatie/laravel-analytics-rust", rev = "743080cd65dc09da63c1fc254c6ed5459be64216" }
-spatie-laravel-schedule-monitor = { git = "https://github.com/spatie/laravel-schedule-monitor-rust", rev = "2d13c4b42aa8bab1947c8dd51ca35116ddd18ef2", default-features = false, features = ["database-mysql"] }
+spatie-laravel-schedule-monitor = { git = "https://github.com/spatie/laravel-schedule-monitor-rust", rev = "4354ccc27978a8fead591ab078235b8b1482127c", default-features = false, features = ["database-mysql"] }
 base64 = "0.22"
 regex = "1"
 html-escape = "0.2"
 scraper = "0.24"
 spatie-crawler = "=0.2.2"
-spatie-laravel-og-image = { git = "https://github.com/spatie/laravel-og-image-rust", rev = "5101a203f814e7b68def55e0ca63bae437308a4e" }
+spatie-laravel-og-image = { git = "https://github.com/spatie/laravel-og-image-rust", rev = "43e69f9309cbef2129367b7e3606acba82c2a7d5" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
