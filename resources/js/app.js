@@ -1,8 +1,5 @@
 import './admin.js';
 
-const fontStylesheet = document.querySelector('[data-font-stylesheet]');
-if (fontStylesheet) fontStylesheet.rel = 'stylesheet';
-
 for (const frame of document.querySelectorAll('[data-newsletter-content]')) {
   let observer;
   function resizeContent() {

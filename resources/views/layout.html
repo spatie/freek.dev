@@ -8,7 +8,8 @@
   {% block seo %}{% endblock %}
   <link rel="icon" href="/favicon.ico">
   <link rel="stylesheet" href="/build/app.css">
-  <link rel="preload" as="style" data-font-stylesheet href="https://cloud.typography.com/6194432/6581412/css/fonts.css">
+  <link rel="stylesheet" data-font-stylesheet href="https://cloud.typography.com/6194432/6581412/css/fonts.css">
+  <script async src="/js/fonts.js"></script>
   <script type="module" src="/build/app.js"></script>
 </head>
 <body{% if readonly_copy|default(false) %} data-readonly-copy{% endif %}>
