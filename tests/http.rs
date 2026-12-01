@@ -1459,6 +1459,7 @@ async fn atom_feeds_keep_numeric_ids_canonical_links_and_visibility_filters() {
         .assert_dont_see("Private draft")
         .assert_dont_see("Archived article");
     let xml = feed.text();
+    assert!(xml.contains("<?xml-stylesheet href=\"/vendor/feed/atom.xsl\" type=\"text/xsl\"?>"));
     assert!(xml.contains("<id>http://localhost/1</id>"), "{xml}");
     assert!(xml.contains("http://localhost/1-article-1"), "{xml}");
     assert!(xml.find("A curated link").unwrap() < xml.find("Older original").unwrap());
