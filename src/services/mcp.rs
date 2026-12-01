@@ -16,28 +16,45 @@ pub fn catalog() -> laravel::Result<Vec<Value>> {
 pub async fn call(name: &str, input: &Value, schema: &Value) -> laravel::Result<Value> {
     validate(input, schema, "arguments")?;
     match name {
-        "list-posts" => list_posts(input).await,
-        "get-post" => Ok(json!({"post":post_resource(&post(integer(input, "id")).await?).await?})),
-        "create-post" => save_post(input, None).await,
-        "update-post" => save_post(input, Some(integer(input, "id"))).await,
-        "delete-post" => {
-            crate::copy_preview::require_writable()?;
-            let id = post(integer(input, "id")).await?.id;
-            db::transaction(async |_| {
-                Taggable::new("App\\Models\\Post", id).detach_all().await?;
-                db::table("posts").filter(col("id").eq(id)).delete().await?;
-                db::after_commit(async || crate::publication::invalidate().await).await?;
-                Ok(())
-            })
-            .await?;
-            Ok(json!({"deleted_post_id":id}))
+        "list-posts" => return list_posts(input).await,
+        "get-post" => {
+            return Ok(json!({"post":post_resource(&post(integer(input, "id")).await?).await?}));
         }
-        "list-monitored-feeds" => list_feeds(input).await,
-        "save-monitored-feed" => save_feed(input).await,
-        "list-seen-feed-items" => list_items(input).await,
-        "record-feed-check" => record_check(input).await,
-        _ => Err(invalid("tool", "Unknown tool")),
+        "list-monitored-feeds" => return list_feeds(input).await,
+        "list-seen-feed-items" => return list_items(input).await,
+        _ => {}
     }
+    let mut output = Value::Null;
+    let committed = db::transaction(async |_| {
+        output = Box::pin(async {
+            match name {
+                "create-post" => save_post(input, None).await,
+                "update-post" => save_post(input, Some(integer(input, "id"))).await,
+                "delete-post" => {
+                    crate::copy_preview::require_writable()?;
+                    let id = post(integer(input, "id")).await?.id;
+                    Taggable::new("App\\Models\\Post", id).detach_all().await?;
+                    db::table("posts").filter(col("id").eq(id)).delete().await?;
+                    db::after_commit(async || crate::publication::invalidate().await).await?;
+                    Ok(json!({"deleted_post_id":id}))
+                }
+                "save-monitored-feed" => save_feed(input).await,
+                "record-feed-check" => record_check(input).await,
+                _ => Err(invalid("tool", "Unknown tool")),
+            }
+        })
+        .await?;
+        Ok(())
+    })
+    .await;
+    if let Err(error) = committed {
+        if !error.is::<db::AfterCommitError>() {
+            return Err(error);
+        }
+        // The payload was built before commit; failed follow-up jobs must not invite duplicate writes.
+        laravel::report(error);
+    }
+    Ok(output)
 }
 
 fn invalid(field: &str, message: &str) -> laravel::Error {

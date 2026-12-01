@@ -24,13 +24,14 @@ async fn app_with_database(database_url: &str) -> Application {
             config.app.key = Some("base64:eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=".into());
             config.session.driver = laravel::config::session::Driver::Memory;
             config.queue.default = "database".into();
+            config.cache.default = "database".into();
             let mut connection = ConnectionConfig::new(&url);
             connection.max_connections = 1;
             config.database.default = "test".into();
             config.database.add_connection("test", connection);
         })
         .create();
-    if database_url.starts_with("mysql:") {
+    if database_url.starts_with("mysql:") || database_url.starts_with("mariadb:") {
         app.scope(async || {
             let connection = db::default_connection()?;
             let tables: Option<i64> = connection.query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()")
@@ -792,6 +793,85 @@ async fn tweet_import_failures_leave_no_posts_and_manual_snapshots_skip_x() {
 }
 
 #[tokio::test]
+async fn committed_post_writes_return_success_when_the_queue_table_is_missing() {
+    committed_writes_with_missing_queue(&app().await).await;
+}
+
+async fn committed_writes_with_missing_queue(app: &Application) {
+    app.scope(async || db::default_connection()?.schema().drop("rust_jobs").await)
+        .await
+        .unwrap();
+    let initial = tool(app, "list-posts", json!({})).await["total"]
+        .as_u64()
+        .unwrap();
+    for arguments in [
+        json!({"title":"Unscheduled original draft","text":"Original **body**","published":false,"publish_date":null,"send_automated_tweet":false,"original_content":true}),
+        json!({"title":"Community link","text":"Link commentary","external_url":"https://example.test/article","tags":["rust"]}),
+        json!({"title":"Shared tweet","shared_tweet_url":"https://x.com/example/status/123","shared_tweet_author":"Author","shared_tweet_text":"Snapshot"}),
+    ] {
+        let response = rpc(
+            app,
+            "tools/call",
+            json!({"name":"create-post","arguments":arguments}),
+        )
+        .await;
+        let saved = tool(app, "list-posts", json!({"search":arguments["title"]})).await;
+        assert_eq!(
+            saved["total"], 1,
+            "the insert committed even if its callback failed"
+        );
+        response
+            .assert_ok()
+            .assert_reported::<db::AfterCommitError>();
+        let result = response.json()["result"].clone();
+        assert_eq!(result["isError"], false, "{result}");
+        assert_eq!(result["structuredContent"]["post"], saved["posts"][0]);
+        assert_eq!(
+            serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap()).unwrap(),
+            result["structuredContent"]
+        );
+        let id = result["structuredContent"]["post"]["id"].clone();
+        let updated = tool(
+            app,
+            "update-post",
+            json!({"id":id,"title":"Updated saved post","published":true}),
+        )
+        .await;
+        assert_eq!(updated["post"]["title"], "Updated saved post");
+        assert_eq!(updated["post"]["published"], true);
+        assert_eq!(tool(app, "get-post", json!({"id":id})).await, updated);
+        assert_eq!(
+            tool(app, "delete-post", json!({"id":id,"confirm":true})).await,
+            json!({"deleted_post_id":id})
+        );
+        assert_eq!(tool(app, "list-posts", json!({})).await["total"], initial);
+    }
+    tool_error(
+        app,
+        "create-post",
+        json!({"title":"Rejected before commit"}),
+    )
+    .await;
+    assert_eq!(tool(app, "list-posts", json!({})).await["total"], initial);
+    app.scope(async || db::default_connection()?.schema().drop("taggables").await)
+        .await
+        .unwrap();
+    tool_error(
+        app,
+        "create-post",
+        json!({"title":"Resource fails before commit","text":"Must roll back"}),
+    )
+    .await;
+    assert_eq!(
+        app.scope(async || freek_dev::models::Post::query().count().await)
+            .await
+            .unwrap(),
+        initial,
+        "response-building failures must roll back, not return success for an incomplete write"
+    );
+}
+
+#[tokio::test]
 #[ignore = "requires BLOG_TEST_MYSQL_URL pointing at an empty disposable local database"]
 async fn all_nine_tools_work_with_the_original_php_mysql_schema_and_existing_rows() {
     let url = std::env::var("BLOG_TEST_MYSQL_URL").expect("set the disposable database URL");
@@ -871,4 +951,5 @@ async fn all_nine_tools_work_with_the_original_php_mysql_schema_and_existing_row
         tool(&app, "list-seen-feed-items", json!({"feed_id":id})).await["total"],
         2
     );
+    committed_writes_with_missing_queue(&app).await;
 }
