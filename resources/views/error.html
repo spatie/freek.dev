@@ -5,10 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ 'Page not found' if code == 404 else ('Be right back' if code == 503 else 'Server error') }} - Freek Van der Herten's blog on Laravel, PHP and AI</title>
   <link rel="icon" href="/favicon.ico">
-  <link rel="stylesheet" href="/build/app.css">
+  {{ vite('resources/css/app.css', 'resources/js/app.js') }}
   <link rel="stylesheet" data-font-stylesheet href="https://cloud.typography.com/6194432/6581412/css/fonts.css">
   <script async src="/js/fonts.js"></script>
-  <script type="module" src="/build/app.js"></script>
 </head>
 <body>
 <div class="max-w-5xl mx-auto min-h-screen flex items-center pb-16">

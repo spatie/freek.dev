@@ -7,10 +7,9 @@
   {% if canonical|default('') %}<link rel="canonical" href="{{ canonical }}">{% endif %}
   {% block seo %}{% endblock %}
   <link rel="icon" href="/favicon.ico">
-  <link rel="stylesheet" href="/build/app.css">
+  {{ vite('resources/css/app.css', 'resources/js/app.js') }}
   <link rel="stylesheet" data-font-stylesheet href="https://cloud.typography.com/6194432/6581412/css/fonts.css">
   <script async src="/js/fonts.js"></script>
-  <script type="module" src="/build/app.js"></script>
 </head>
 <body{% if readonly_copy|default(false) %} data-readonly-copy{% endif %}>
 <div class="font-sans text-black antialiased">

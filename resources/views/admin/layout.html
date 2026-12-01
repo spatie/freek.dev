@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow"><meta name="referrer" content="same-origin">
   <title>{% block title %}Admin{% endblock %} · freek.dev</title>
-  <link rel="stylesheet" href="/build/app.css"><script type="module" src="/build/app.js"></script>
+  {{ vite('resources/css/app.css', 'resources/js/app.js') }}
 </head>
 <body class="admin">
   <a class="admin-skip" href="#main">Skip to content</a>

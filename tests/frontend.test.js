@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-const script = readFileSync(new URL('../public/build/app.js', import.meta.url), 'utf8');
+const manifest = JSON.parse(readFileSync(new URL('../public/build/.vite/manifest.json', import.meta.url), 'utf8'));
+const script = readFileSync(new URL(`../public/build/${manifest['resources/js/app.js'].file}`, import.meta.url), 'utf8');
 
 test('read-only search navigates to an encoded same-origin GET URL', () => {
   for (const [query, expected] of [
