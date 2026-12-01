@@ -1,6 +1,7 @@
 """Synthetic Cloud-adapter contracts with an API fake and loopback TLS-rejection peer."""
 
 import base64
+import contextlib
 import copy
 import dataclasses
 import gzip
@@ -11,6 +12,7 @@ import os
 from pathlib import Path
 import secrets
 import shlex
+import signal
 import socket
 import ssl
 import struct
@@ -169,6 +171,43 @@ class EnvelopeReceiverTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(received, [b""])
 
+    def test_non_export_probe_reads_only_grants_and_metadata_without_opening_copy(self):
+        source_connection, target_connection = object(), object()
+
+        def readonly_query(connection, sql, parameters=None):
+            source = connection is source_connection
+            database = "freek_dev" if source else runtime.DATABASE
+            if sql == "SHOW GRANTS FOR CURRENT_USER":
+                privileges = "SELECT" if source else "ALL PRIVILEGES"
+                escaped = database.replace("_", "\\_")
+                return ((f"GRANT {privileges} ON `{escaped}`.* TO 'synthetic'@'%'",),)
+            if sql == "SELECT DATABASE()":
+                return ((database,),)
+            if sql.startswith("SELECT TABLE_NAME,TABLE_TYPE,ENGINE FROM information_schema.TABLES"):
+                return tuple((name, "BASE TABLE", "InnoDB") for name in ["posts", "users", "migrations"])
+            if sql.startswith("SELECT COUNT(*) FROM information_schema."):
+                return ((0,),)
+            if sql == "SHOW SESSION STATUS LIKE 'Ssl_cipher'":
+                return (("Ssl_cipher", "TLS_AES_256_GCM_SHA384"),)
+            if sql.startswith("SELECT COALESCE(SUM(DATA_LENGTH+INDEX_LENGTH),0) FROM information_schema.TABLES"):
+                return ((5729,),)
+            raise AssertionError("Probe attempted an unapproved query")
+
+        payload = {**self.payload, "mode": "probe", "source": dataclasses.asdict(runtime.CloudSource(
+            "freek_dev", "copy_ro_" + "a" * 24, "synthetic-password", runtime.SOURCE_HOST, 3306))}
+        with patch.dict(os.environ, self.environment), patch.object(
+                runtime.CloudSource, "connect", return_value=contextlib.nullcontext(source_connection)), patch.object(
+                runtime.CloudTarget, "connect", return_value=contextlib.nullcontext(target_connection)), patch.object(
+                copy_preview, "query", side_effect=readonly_query):
+            result = runtime.run(envelope.seal(payload, self.key))
+            del payload["source"]
+            target_only = runtime.run(envelope.seal(payload, self.key))
+        self.assertEqual(result["database_writes"], 0)
+        self.assertEqual(result["row_exports"], 0)
+        self.assertEqual(result["non_export_probe"]["source"]["estimated_table_bytes"], 5729)
+        self.assertFalse(result["non_export_probe"]["target"]["readiness_guard_present"])
+        self.assertEqual(set(target_only["non_export_probe"]), {"target"})
+
 
 class FakeCloud:
     def __init__(self, journal):
@@ -223,6 +262,8 @@ class FakeCloud:
                 raise accounts.ApiError()
             result = copy.deepcopy(resource)
             result["attributes"]["password"] = "one-time-private-value"
+            if self.post == "sparse-post":
+                result.pop("relationships")
             return {"data": result}
         if method == "DELETE":
             intent = json.loads(self.journal.read_text())
@@ -255,7 +296,8 @@ class AccountLifecycleTests(unittest.TestCase):
     def test_success_and_body_failure_preserve_only_nonsecret_intent_and_delete_exact_user(self):
         unrelated = self.api.resource("other_user", "db-user-unrelated")
         self.api.records[unrelated["id"]] = unrelated
-        for failing in [False, True]:
+        for failing, shape in [(False, "success"), (True, "success"), (False, "sparse-post")]:
+            self.api.post = shape
             try:
                 with self.owner.reader() as reader:
                     self.assertEqual(reader["password"], "one-time-private-value")
@@ -268,7 +310,7 @@ class AccountLifecycleTests(unittest.TestCase):
                 self.assertTrue(failing)
             self.assertEqual(self.owner.load()["phase"], "closed")
             self.assertEqual(self.api.records, {unrelated["id"]: unrelated})
-        self.assertEqual(self.api.deletes, ["db-user-synthetic", "db-user-synthetic"])
+        self.assertEqual(self.api.deletes, ["db-user-synthetic"] * 3)
 
     def test_lost_post_response_is_inspected_and_cleaned_without_retry_or_password_recovery(self):
         self.api.post = "lost-after-created"
@@ -431,6 +473,15 @@ class AccountLifecycleTests(unittest.TestCase):
                 with accounts.CloudAccounts(self.journal, self.api, allow_create=True).reader():
                     pass
         self.assertEqual(self.api.creates, 1)
+        self.assertEqual(self.owner.load()["phase"], "closed")
+
+    def test_sender_termination_unwinds_exact_account_ownership(self):
+        with patch.object(runtime, "PRODUCTION_COPY_ENABLED", True), patch.object(
+                cloud_copy, "copy_command", side_effect=lambda *_: signal.raise_signal(signal.SIGTERM)):
+            with self.assertRaisesRegex(accounts.CopyError, "deadline exceeded"):
+                cloud_copy.copy_to_cloud(self.owner, "synthetic-only-key")
+        self.assertEqual(self.api.deletes, ["db-user-synthetic"])
+        self.assertEqual(self.api.command_posts, 0)
         self.assertEqual(self.owner.load()["phase"], "closed")
 
 

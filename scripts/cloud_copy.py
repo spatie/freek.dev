@@ -14,13 +14,13 @@ import zlib
 import copy_credentials
 import cloud_copy_runtime
 import pymysql
-from copy_preview import CopyError
+from copy_preview import CopyError, time_limit
 
 
 def copy_to_cloud(owner, test_key):
     if not cloud_copy_runtime.PRODUCTION_COPY_ENABLED:
         raise CopyError("Production copy execution is disabled")
-    with owner.reader() as reader:
+    with time_limit(1100), owner.reader() as reader:
         identifier = owner.start_command(copy_command(reader, test_key))
         owner.wait_command()
     return identifier

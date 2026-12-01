@@ -138,10 +138,13 @@ class LocalAccounts:
     def __init__(self, admin, source):
         source.validate()
         self.admin, self.source = admin, source
+        # A loopback Docker port reaches MySQL from the bridge, not 127.0.0.1.
+        self.account_host = (source.host if admin.unix_socket else
+                             query(admin, "SELECT SUBSTRING_INDEX(USER(),'@',-1)")[0][0])
 
     def exists(self, user):
         return bool(query(self.admin, "SELECT 1 FROM mysql.user WHERE User=%s AND Host=%s",
-                          (user, self.source.host)))
+                          (user, self.account_host)))
 
     @contextlib.contextmanager
     def reader(self):
@@ -155,19 +158,19 @@ class LocalAccounts:
         created = False
         reader = dataclasses.replace(self.source, user=user, password=password)
         try:
-            query(self.admin, "CREATE USER %s@%s IDENTIFIED BY %s", (user, reader.host, password))
+            query(self.admin, "CREATE USER %s@%s IDENTIFIED BY %s", (user, self.account_host, password))
             created = True
             # MySQL interprets underscores in database grants as wildcards unless escaped.
             schema = "`" + reader.database.replace("_", "\\_") + "`"
-            query(self.admin, f"GRANT SELECT ON {schema}.* TO %s@%s", (user, reader.host))
+            query(self.admin, f"GRANT SELECT ON {schema}.* TO %s@%s", (user, self.account_host))
             with reader.connect() as connection:
-                if query(connection, "SELECT CURRENT_USER()")[0][0] != f"{user}@{reader.host}":
+                if query(connection, "SELECT CURRENT_USER()")[0][0] != f"{user}@{self.account_host}":
                     raise CopyError("Unexpected source account identity")
                 verify_grants(connection, reader.database, select_only=True)
             yield reader
         finally:
             if created:
-                query(self.admin, "DROP USER IF EXISTS %s@%s", (user, reader.host))
+                query(self.admin, "DROP USER IF EXISTS %s@%s", (user, self.account_host))
                 if self.exists(user):
                     raise CopyError("Exact temporary account deletion could not be verified")
 
@@ -277,6 +280,8 @@ def export(reader, target, master, output, cap=CIPHER_CAP):
                 command.insert(1, "--ssl-mode=VERIFY_IDENTITY")
         elif reader.host != "127.0.0.1":
             command.insert(1, "--ssl-verify-server-cert")
+        if reader.host != "127.0.0.1":
+            command.insert(1, "--ssl-ca=/etc/ssl/certs/ca-certificates.crt")
         dump = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 env={**os.environ, "MYSQL_PWD": reader.password})
         children.append(dump)
@@ -432,6 +437,7 @@ def restore_spooled(ciphertext, manifest, tag, master, target, migrate, verify,
                            "--connect-timeout=5", target.database]
                 if target.host != "127.0.0.1":
                     command.insert(1, "--ssl-mode=VERIFY_IDENTITY")
+                    command.insert(1, "--ssl-ca=/etc/ssl/certs/ca-certificates.crt")
                 importer = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                             stderr=subprocess.DEVNULL,
                                             env={**os.environ, "MYSQL_PWD": target.password})

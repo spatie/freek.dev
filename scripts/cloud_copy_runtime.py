@@ -186,14 +186,54 @@ def verify_runtime(connection):
             raise copy_preview.CopyError("Native executable or authentication state remains")
 
 
+def probe_runtime(source, target):
+    """Inspect metadata and grants only; never dump rows or change either database."""
+    result = {}
+    databases = [("source", source, True)] if source is not None else []
+    databases.append(("target", target, False))
+    for label, database, select_only in databases:
+        try:
+            connection = database.connect()
+        except copy_preview.pymysql.MySQLError as error:
+            code = error.args[0] if error.args and type(error.args[0]) is int else "unknown"
+            original = getattr(error, "original_exception", None)
+            cause = "; cause=" + type(original).__name__ if original else ""
+            if original and hasattr(original, "verify_code"):
+                cause += "; verify_code=" + str(original.verify_code)
+            raise copy_preview.CopyError(label + " metadata connection rejected; SQL code=" + str(code) + cause) from None
+        with connection as connection:
+            copy_preview.verify_grants(connection, database.database, select_only)
+            names = copy_preview.tables(connection)
+            cipher = copy_preview.query(connection, "SHOW SESSION STATUS LIKE 'Ssl_cipher'")
+            if not cipher or not cipher[0][1]:
+                raise copy_preview.CopyError("Database TLS session is absent")
+            result[label] = {"tls": True, "exact_schema_grants": True, "tables": sorted(names),
+                             "unknown_tables": sorted(names - copy_preview.SOURCE_TABLES
+                                                      - (set() if select_only else copy_preview.NATIVE_TABLES
+                                                         | copy_preview.PROTECTED))}
+            if select_only:
+                result[label]["estimated_table_bytes"] = int(copy_preview.query(connection,
+                    "SELECT COALESCE(SUM(DATA_LENGTH+INDEX_LENGTH),0) FROM information_schema.TABLES "
+                    "WHERE TABLE_SCHEMA=DATABASE()")[0][0])
+            else:
+                result[label]["readiness_guard_present"] = "rust_copy_preview_state" in names
+                result[label]["transfer_guard_present"] = "rust_copy_transfers" in names
+    return {"non_export_probe": result, "database_writes": 0, "row_exports": 0}
+
+
 def run(envelope):
     payload = copy_credentials.unseal(envelope, os.environ["APP_KEY"])
     if (payload.get("environment") != ENVIRONMENT or payload.get("app_url") != APP_URL
-            or payload.get("mode") not in {"facts", "synthetic", "budget", "copy"}):
+            or payload.get("mode") not in {"facts", "synthetic", "budget", "probe", "copy"}):
         raise copy_preview.CopyError("Receiver envelope context rejected")
     target = runtime_target()
     if payload["mode"] == "facts":
         return facts(target)
+    if payload["mode"] == "probe":
+        source = CloudSource(**payload["source"]) if "source" in payload else None
+        if source is not None:
+            source.validate()
+        return probe_runtime(source, target)
     if payload["mode"] == "copy":
         if not PRODUCTION_COPY_ENABLED:
             raise copy_preview.CopyError("Production copy execution is disabled")
@@ -238,5 +278,10 @@ def main(envelope):
         print(json.dumps(run(envelope), sort_keys=True))
     except Exception as error:
         reason = str(error) if isinstance(error, copy_preview.CopyError) else type(error).__name__
+        if isinstance(error, copy_preview.pymysql.MySQLError) and error.args and type(error.args[0]) is int:
+            reason += " code=" + str(error.args[0])
+            original = getattr(error, "original_exception", None)
+            if original:
+                reason += " cause=" + type(original).__name__
         raise SystemExit("Cloud receiver rejected the command (" + reason
                          + "); no credential details logged") from None

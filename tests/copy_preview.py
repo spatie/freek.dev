@@ -42,13 +42,15 @@ class LocalCopyTests(unittest.TestCase):
         cls.source = copy.Database(cls.prefix + "_source", cls.user, cls.password)
         cls.target = dataclasses.replace(cls.source, database=cls.prefix + "_target",
                                          user="copy_test_" + secrets.token_hex(8))
-        copy.query(cls.admin, "CREATE USER %s@'127.0.0.1' IDENTIFIED BY %s", (cls.user, cls.password))
+        cls.accounts = copy.LocalAccounts(cls.admin, cls.source)
+        cls.account_host = cls.accounts.account_host
+        copy.query(cls.admin, "CREATE USER %s@%s IDENTIFIED BY %s", (cls.user, cls.account_host, cls.password))
         cls.addClassCleanup(cls.cleanup)
-        copy.query(cls.admin, "CREATE USER %s@'127.0.0.1' IDENTIFIED BY %s", (cls.target.user, cls.password))
+        copy.query(cls.admin, "CREATE USER %s@%s IDENTIFIED BY %s", (cls.target.user, cls.account_host, cls.password))
         for database in (cls.source, cls.target):
             copy.query(cls.admin, "CREATE DATABASE " + copy.identifier(database.database))
             schema = "`" + database.database.replace("_", "\\_") + "`"
-            copy.query(cls.admin, f"GRANT ALL ON {schema}.* TO %s@'127.0.0.1'", (database.user,))
+            copy.query(cls.admin, f"GRANT ALL ON {schema}.* TO %s@%s", (database.user, cls.account_host))
         cls.fixture(cls.source)
         with cls.source.connect() as connection:
             for sql in [
@@ -63,7 +65,6 @@ class LocalCopyTests(unittest.TestCase):
                 "INSERT INTO failed_jobs (uuid,connection,queue,payload,exception) VALUES ('php-failed','database','default','private-payload','private-exception')",
             ]:
                 copy.query(connection, sql)
-        cls.accounts = copy.LocalAccounts(cls.admin, cls.source)
         cls.master = secrets.token_bytes(32)
         output = io.BytesIO()
         with cls.accounts.reader() as reader:
@@ -74,7 +75,7 @@ class LocalCopyTests(unittest.TestCase):
     def cleanup(cls):
         for database in (cls.source, cls.target):
             copy.query(cls.admin, "DROP DATABASE IF EXISTS " + copy.identifier(database.database))
-            copy.query(cls.admin, "DROP USER IF EXISTS %s@'127.0.0.1'", (database.user,))
+            copy.query(cls.admin, "DROP USER IF EXISTS %s@%s", (database.user, cls.account_host))
         cls.admin.close()
 
     @classmethod
@@ -312,14 +313,14 @@ class LocalCopyTests(unittest.TestCase):
     def test_collision_never_deletes_unrelated_exact_user(self):
         suffix = secrets.token_hex(12)
         user = "copy_ro_" + suffix
-        copy.query(self.admin, "CREATE USER %s@'127.0.0.1' IDENTIFIED BY 'fixture-only'", (user,))
+        copy.query(self.admin, "CREATE USER %s@%s IDENTIFIED BY 'fixture-only'", (user, self.account_host))
         try:
             with patch.object(copy.secrets, "token_hex", return_value=suffix), self.assertRaises(copy.CopyError):
                 with self.accounts.reader():
                     self.fail("Existing account accepted")
             self.assertTrue(self.accounts.exists(user))
         finally:
-            copy.query(self.admin, "DROP USER %s@'127.0.0.1'", (user,))
+            copy.query(self.admin, "DROP USER %s@%s", (user, self.account_host))
 
     def test_orchestration_revokes_reader_before_restore_and_cleans_ciphertext(self):
         before = copy.query(self.admin, "SELECT User,Host FROM mysql.user WHERE LEFT(User,8)='copy_ro_' ORDER BY User,Host")
@@ -379,7 +380,7 @@ class LocalCopyTests(unittest.TestCase):
         with self.target.connect() as connection:
             self.assertEqual(copy.query(connection, "SELECT name FROM users"), (("Target sentinel",),))
         with self.accounts.reader() as reader:
-            copy.query(self.admin, "GRANT SELECT ON mysql.* TO %s@'127.0.0.1'", (reader.user,))
+            copy.query(self.admin, "GRANT SELECT ON mysql.* TO %s@%s", (reader.user, self.account_host))
             with self.assertRaises(copy.CopyError):
                 copy.export(reader, self.target, self.master, io.BytesIO())
         self.assertFalse(self.accounts.exists(reader.user))

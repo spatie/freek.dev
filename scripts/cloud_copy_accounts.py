@@ -252,13 +252,18 @@ class CloudAccounts:
             try:
                 resource = self.api("POST", self.base, {"username": state["username"],
                                     "type": "read_only", "databases": [SCHEMA]})["data"]
-                if not self.matching(resource, state):
-                    raise CopyError("Created account scope rejected")
+                if (resource["attributes"]["username"] != state["username"]
+                        or resource["attributes"]["type"] != "read_only"):
+                    raise CopyError("Created account identity rejected")
                 state.update({"user_id": resource["id"], "phase": "owned"})
                 self.save(state)
-                password = resource["attributes"].pop("password")
+                password = resource["attributes"].pop("password", None)
                 if not isinstance(password, str) or not password:
                     raise CopyError("One-time source password is absent")
+                # Creation may omit relationships; inspect the exact ID with includes.
+                resource = self.inspect(state)
+                if resource is None:
+                    raise CopyError("Temporary source account disappeared")
                 deadline = time.monotonic() + 60
                 while resource["attributes"]["status"] != "available":
                     if resource["attributes"]["status"] not in {"creating"} or time.monotonic() >= deadline:
