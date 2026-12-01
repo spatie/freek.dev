@@ -81,6 +81,6 @@ pub fn install(builder: ApplicationBuilder) -> laravel::Result<ApplicationBuilde
 }
 
 async fn purge_after_clear(_: Event<TaskResult>) -> laravel::Result<()> {
-    PurgeEdgeCache.dispatch().await?;
+    PurgeEdgeCache.dispatch_sync().await?;
     Ok(())
 }

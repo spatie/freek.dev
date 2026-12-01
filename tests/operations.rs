@@ -196,7 +196,7 @@ async fn scheduled_publication_observes_due_boundary_brussels_dst_and_is_repeat_
                     "{now}: {id}"
                 );
             }
-            assert_eq!(laravel::db::table("rust_jobs").count().await?, 2);
+            assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
             Ok::<_, laravel::Error>(())
         })
         .await
@@ -209,7 +209,21 @@ async fn scheduled_publication_observes_due_boundary_brussels_dst_and_is_repeat_
 async fn post_saved_renders_series_siblings_and_rollback_discards_side_effects() {
     use app::{models::Post, services::publication::post_saved};
     use laravel::{db, model::create};
-    let app = publication_app(false, false).await;
+    let (app, reports) = app("http://127.0.0.1:9/unused".into()).await;
+    let edge = app
+        .scope(async || {
+            client::fake()
+                .prevent_stray_requests()
+                .with(
+                    "https://cloud.laravel.com/api/environments/fixture-environment/purge-edge-cache",
+                    client::response().status(200),
+                )
+                .with(
+                    "https://api.cloudflare.com/client/v4/zones/fixture-zone/purge_cache",
+                    client::response().status(200),
+                )
+        })
+        .await;
     app.scope(async || {
         for id in 1_i64..=3 {
             create!(Post {
@@ -239,18 +253,21 @@ async fn post_saved_renders_series_siblings_and_rollback_discards_side_effects()
             1,
             "series links must render as HTML, not a Markdown code block"
         );
-        assert_eq!(db::table("rust_jobs").count().await?, 1);
+        edge.assert_sent_count(2);
+        assert_eq!(db::table("rust_jobs").count().await?, 0);
         let result = db::transaction(async |_| {
             post_saved(1).await?;
             Err::<(), _>(laravel::Error::msg("rollback fixture"))
         })
         .await;
         assert!(result.is_err());
-        assert_eq!(db::table("rust_jobs").count().await?, 1);
+        edge.assert_sent_count(2);
+        assert_eq!(db::table("rust_jobs").count().await?, 0);
         Ok::<_, laravel::Error>(())
     })
     .await
     .unwrap();
+    assert!(reports.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -1310,6 +1327,20 @@ async fn newsletter_partial_upstream_failure_preserves_imports_and_invalidates_p
             "uuid":"one","name":"freek.dev newsletter #123","status":"sent","webview_html":"<p>Committed fixture</p>"
         }}))).expect(1).mount(&server).await;
     let (app, _) = app(server.uri()).await;
+    let edge = app
+        .scope(async || {
+            client::fake()
+                .prevent_stray_requests()
+                .with(
+                    "https://cloud.laravel.com/api/environments/fixture-environment/purge-edge-cache",
+                    client::response().status(200),
+                )
+                .with(
+                    "https://api.cloudflare.com/client/v4/zones/fixture-zone/purge_cache",
+                    client::response().status(200),
+                )
+        })
+        .await;
     app.scope(async || {
         create!(Post {
             id: 1_i64,
@@ -1348,8 +1379,9 @@ async fn newsletter_partial_upstream_failure_preserves_imports_and_invalidates_p
         .assert_ok()
         .assert_see("Changed title")
         .assert_dont_see("Cached title");
+    edge.assert_sent_count(2);
     app.scope(async || {
-        assert_eq!(laravel::db::table("rust_jobs").count().await?, 1);
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -1359,11 +1391,12 @@ async fn newsletter_partial_upstream_failure_preserves_imports_and_invalidates_p
         .assert_failed();
     app.scope(async || {
         assert_eq!(laravel::db::table("newsletter_campaigns").count().await?, 1);
-        assert_eq!(laravel::db::table("rust_jobs").count().await?, 1);
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
         Ok::<_, laravel::Error>(())
     })
     .await
     .unwrap();
+    edge.assert_sent_count(2);
 }
 
 #[tokio::test]
@@ -2054,6 +2087,20 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
         .mount(&server)
         .await;
     let (app, reports) = app(server.uri()).await;
+    let edge = app
+        .scope(async || {
+            client::fake()
+                .prevent_stray_requests()
+                .with(
+                    "https://cloud.laravel.com/api/environments/fixture-environment/purge-edge-cache",
+                    client::response().status(200),
+                )
+                .with(
+                    "https://api.cloudflare.com/client/v4/zones/fixture-zone/purge_cache",
+                    client::response().status(200),
+                )
+        })
+        .await;
     app.travel_to(
         "2026-01-06T02:58:00Z"
             .parse::<laravel::time::Timestamp>()
@@ -2154,7 +2201,7 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
             laravel::cache::get::<String>("scheduler-fixture-unrelated").await?,
             Some("keep".into())
         );
-        assert_eq!(laravel::db::table("rust_jobs").count().await?, 5);
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 4);
         let monitor =
             laravel::container::resolve::<spatie_schedule_monitor::ScheduleMonitor>().await?;
         assert_eq!(
@@ -2188,6 +2235,8 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
     })
     .await
     .unwrap();
+    edge.assert_sent_count(2);
+    assert!(reports.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

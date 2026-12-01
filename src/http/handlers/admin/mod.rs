@@ -590,11 +590,7 @@ async fn save(resource: Resource, id: Option<i64>, request: Request) -> laravel:
 }
 
 async fn invalidate() -> laravel::Result<()> {
-    spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
-        .clear()
-        .await?;
-    crate::jobs::edge_cache::PurgeEdgeCache.dispatch().await?;
-    Ok(())
+    crate::services::publication::invalidate().await
 }
 
 pub async fn action(

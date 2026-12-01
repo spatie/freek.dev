@@ -58,6 +58,8 @@ Newsletter generation creates a Mailcoach draft; it never sends or schedules a c
 
 The native scheduler defines response-cache clearing, campaign sync, site-search crawling, popular-post refresh and scheduled publication in `Europe/Brussels`. Registration does not start a scheduler or worker. Database jobs require a separate `queue:work database` process and their native tables. Existing queued job names are explicitly retained across application-module moves.
 
+Production guest GET pages and feeds use a one-day edge lifetime and a one-minute browser lifetime. Session cookies, authorization, draft previews, signed links and account/submission/admin routes bypass edge caching. Configure `LARAVEL_CLOUD_PURGE_TOKEN` and `LARAVEL_CLOUD_ENVIRONMENT_ID` for synchronous invalidation after committed content changes; the purge does not need a queue table or worker. Purge failures are reported without undoing saved content. Keep Cloud's cache strategy on bypass until the purge credential and private-response headers have been verified.
+
 OG capture, social posting and AI tagging default to off through `BLOG_OG_CAPTURE_ENABLED`, `BLOG_SOCIAL_ENABLED` and `BLOG_AI_TAGGING_ENABLED`. Keep providers disabled during fixture checks. Capture uses the OG-image package's Cloudflare integration; normal post requests do not capture screenshots. Provider tests use loopback servers and fakes, not real accounts. Existing storage URLs remain readable without adding an upload proxy.
 
 ### Flare
@@ -106,6 +108,6 @@ The application is runnable, but this is not a claim that every original workflo
 - External Mailcoach delivery/template wrapping, the optional Mailgun transport, real social posting, GA4 delivery, capture and AI provider behavior need separate validation. OpenAI embeddings and related-post computation remain inactive, like the commented-out source chain.
 - Long-running schedulers/workers, restart recovery, multi-replica storage and the source's detached Cloud crawl lifecycle need operational checks before activation.
 - Legacy PHP sessions are not migrated. Full original-schema coverage, remaining SEO/JavaScript details and real media conversions need further checks.
-- MCP writes return their saved result when an after-commit callback fails, while pre-commit failures roll back. Editing a published post preserves its publication date unless explicitly changed; publishing now sets the current Brussels time. Edge-cache restoration remains separate.
+- MCP writes return their saved result when an after-commit callback fails, while pre-commit failures roll back. Editing a published post preserves its publication date unless explicitly changed; publishing now sets the current Brussels time.
 
 The PHP behavior reference for the migration is `spatie/freek.dev` at `1ef00da4b032f18b1356adc1708cf0d12d4fa0c1`.

@@ -28,12 +28,11 @@ pub async fn post_saved(id: i64) -> laravel::Result<()> {
             publish_record(id).await?;
         } else {
             db::after_commit(async move || {
+                invalidate().await?;
                 if crate::services::post_images::enabled() {
                     crate::jobs::post_images::GeneratePostImage { id }
                         .dispatch()
                         .await?;
-                } else {
-                    invalidate().await?;
                 }
                 Ok(())
             })
@@ -105,11 +104,12 @@ async fn publish_record(id: i64) -> laravel::Result<()> {
 }
 
 pub(crate) async fn invalidate() -> laravel::Result<()> {
-    spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
+    let local = spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
         .clear()
-        .await?;
-    PurgeEdgeCache.dispatch().await?;
-    Ok(())
+        .await;
+    // Like PHP, purge everything; run after commit without depending on a queue worker.
+    PurgeEdgeCache.dispatch_sync().await?;
+    local
 }
 
 async fn render_post(post: &Post) -> laravel::Result<()> {

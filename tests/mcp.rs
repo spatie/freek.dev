@@ -11,10 +11,13 @@ use sha2::{Digest, Sha256};
 const TOKEN: &str = "1|mcp-php-compatible-fixture";
 
 async fn app() -> Application {
-    app_with_database("sqlite::memory:").await
+    app_with_database("sqlite::memory:", |_| {}).await
 }
 
-async fn app_with_database(database_url: &str) -> Application {
+async fn app_with_database(
+    database_url: &str,
+    configure: impl FnOnce(&mut laravel::config::Config) + 'static,
+) -> Application {
     let url = database_url.to_owned();
     let app = app::testing::configure()
         .unwrap()
@@ -28,6 +31,7 @@ async fn app_with_database(database_url: &str) -> Application {
             connection.max_connections = 1;
             config.database.default = "test".into();
             config.database.add_connection("test", connection);
+            configure(config);
         })
         .create();
     if database_url.starts_with("mysql:") || database_url.starts_with("mariadb:") {
@@ -153,6 +157,62 @@ async fn tool(app: &Application, name: &str, arguments: Value) -> Value {
         structured
     );
     structured
+}
+
+#[tokio::test]
+async fn post_writes_purge_the_edge_before_returning_without_queue_storage() {
+    use laravel::http::client;
+    let app = app_with_database("sqlite::memory:", |config| {
+        config.set(app::config::services::EdgeCacheConfig {
+            cloud_token: "fixture-purge-token".into(),
+            cloud_environment: "fixture-environment".into(),
+            ..Default::default()
+        });
+    })
+    .await;
+    app.scope(async || db::default_connection()?.schema().drop("rust_jobs").await)
+        .await
+        .unwrap();
+    let http = app
+        .scope(async || {
+            client::fake().prevent_stray_requests().with(
+                "https://cloud.laravel.com/api/environments/fixture-environment/purge-edge-cache",
+                client::response().status(200),
+            )
+        })
+        .await;
+    let created = tool(
+        &app,
+        "create-post",
+        json!({"title":"Purge fixture", "text":"First body"}),
+    )
+    .await;
+    let id = created["post"]["id"].as_i64().unwrap();
+    http.assert_sent_count(1);
+    for (index, input) in [
+        json!({"id":id,"title":"Edited fixture"}),
+        json!({"id":id,"published":true}),
+        json!({"id":id,"published":false}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        tool(&app, "update-post", input).await;
+        http.assert_sent_count(index + 2);
+    }
+    tool(&app, "delete-post", json!({"id":id,"confirm":true})).await;
+    http.assert_sent_count(5);
+    http.assert_sent(|request| {
+        request.method() == "POST"
+            && request.has_header("authorization", "Bearer fixture-purge-token")
+            && request.json::<Value>().unwrap() == json!({})
+    });
+    app.scope(async || {
+        assert!(app::models::Post::query().find(id).await?.is_none());
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
 }
 
 async fn tool_error(app: &Application, name: &str, arguments: Value) {
@@ -846,7 +906,15 @@ async fn tweet_import_failures_leave_no_posts_and_manual_snapshots_skip_x() {
 
 #[tokio::test]
 async fn committed_post_writes_return_success_when_the_queue_table_is_missing() {
-    committed_writes_with_missing_queue(&app().await).await;
+    let app = app_with_database("sqlite::memory:", |config| {
+        config.set(app::config::services::ImageConfig {
+            enabled: true,
+            cloudflare_account: "fixture-account".into(),
+            cloudflare_token: "fixture-capture-token".into(),
+        });
+    })
+    .await;
+    committed_writes_with_missing_queue(&app).await;
 }
 
 async fn committed_writes_with_missing_queue(app: &Application) {
@@ -930,7 +998,14 @@ async fn all_nine_tools_work_with_the_original_php_mysql_schema_and_existing_row
     let parsed = url::Url::parse(&url).unwrap();
     assert_eq!(parsed.host_str(), Some("127.0.0.1"));
     assert!(parsed.path().starts_with("/freek_migration_test"));
-    let app = app_with_database(&url).await;
+    let app = app_with_database(&url, |config| {
+        config.set(app::config::services::ImageConfig {
+            enabled: true,
+            cloudflare_account: "fixture-account".into(),
+            cloudflare_token: "fixture-capture-token".into(),
+        });
+    })
+    .await;
     app.travel_to(
         "2026-01-02T09:00:00Z"
             .parse::<laravel::time::Timestamp>()

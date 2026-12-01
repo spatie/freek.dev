@@ -460,6 +460,100 @@ async fn listings_read_database_and_hide_drafts_and_archived_posts() {
 }
 
 #[tokio::test]
+async fn production_edge_cache_headers_match_php_and_exclude_private_requests() {
+    let app = configured_app(|config| {
+        config.app.env = "production".parse().unwrap();
+    })
+    .await;
+    for path in [
+        "/",
+        "/originals",
+        "/1-an-old-slug",
+        "/archive",
+        "/topics",
+        "/feed",
+        "/feed/php",
+        "/feed/originals",
+    ] {
+        app.get(path)
+            .await
+            .assert_ok()
+            .assert_header("cache-control", "max-age=60, public, s-maxage=86400")
+            .assert_header_missing("set-cookie");
+    }
+    for path in [
+        "/login",
+        "/register",
+        "/password/reset",
+        "/search",
+        "/community",
+        "/newsletter/recommend",
+        "/admin/posts",
+        "/mcp/posts",
+        "/?preview_secret=anything",
+        "/3-article-3?preview_secret=fixture-preview",
+    ] {
+        app.get(path)
+            .await
+            .assert_header("cache-control", "private, no-store");
+    }
+    for cookie in [
+        "freekdev_rust_session=invalid",
+        "freek_dev_session=legacy",
+        "laravel_session=legacy",
+    ] {
+        for path in ["/", "/1-an-old-slug"] {
+            app.get(path)
+                .header("cookie", cookie)
+                .await
+                .assert_ok()
+                .assert_header("cache-control", "private, no-store");
+        }
+    }
+    app.get("/999999-missing")
+        .await
+        .assert_not_found()
+        .assert_header_missing("age");
+    // The framework's liveness check deliberately runs before application middleware.
+    app.get("/up")
+        .await
+        .assert_ok()
+        .assert_header_missing("cache-control");
+    let user = app
+        .scope(async || app::models::User::query().find(1).await)
+        .await
+        .unwrap()
+        .unwrap();
+    app.get("/admin/posts")
+        .acting_as(&user)
+        .await
+        .assert_header("cache-control", "private, no-store");
+    let login = app
+        .post("/login")
+        .form(serde_json::json!({"email":"reader@example.test", "password":"fixture-password"}))
+        .await;
+    login.assert_status(302).assert_authenticated();
+    app.get("/email/verify")
+        .with_cookies_from(&login)
+        .await
+        .assert_authenticated()
+        .assert_header("cache-control", "private, no-store");
+    for path in ["/", "/1-an-old-slug", "/feed"] {
+        app.get(path)
+            .with_cookies_from(&login)
+            .await
+            .assert_ok()
+            .assert_header("cache-control", "private, no-store");
+    }
+    for (header, value) in [("authorization", "Bearer fixture"), ("range", "bytes=0-10")] {
+        app.get("/")
+            .header(header, value)
+            .await
+            .assert_header("cache-control", "private, no-store");
+    }
+}
+
+#[tokio::test]
 async fn read_only_copy_blocks_accounts_mutations_draft_secrets_and_external_submission() {
     let app = configured_app(|config| {
         config.set(app::preview::copy_preview::CopyPreview {

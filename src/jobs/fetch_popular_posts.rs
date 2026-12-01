@@ -12,7 +12,7 @@ impl FetchPopularPosts {
         if let Err(error) = refresh().await {
             laravel::report(error);
         }
-        PurgeEdgeCache.dispatch().await?;
+        PurgeEdgeCache.dispatch_sync().await?;
         Ok(())
     }
 }

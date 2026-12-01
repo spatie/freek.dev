@@ -198,12 +198,7 @@ async fn approve_record(link: &Link) -> laravel::Result<()> {
         .await?;
     mail::to(user.email).queue(Message::new().subject("Your link was approved")
         .html(view("blog::mail-link-approved", data! { link, community => format!("{}/community", laravel::config().app.url.trim_end_matches('/')) }))).await?;
-    laravel::db::after_commit(async || {
-        spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
-            .clear()
-            .await
-    })
-    .await?;
+    laravel::db::after_commit(async || crate::services::publication::invalidate().await).await?;
     Ok(())
 }
 
@@ -221,12 +216,8 @@ pub async fn reject_link(id: i64) -> laravel::Result<()> {
             .update()
             .status("rejected")
             .await?;
-        laravel::db::after_commit(async || {
-            spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
-                .clear()
-                .await
-        })
-        .await?;
+        laravel::db::after_commit(async || crate::services::publication::invalidate().await)
+            .await?;
         Ok(())
     })
     .await

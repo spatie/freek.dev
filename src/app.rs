@@ -62,6 +62,7 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
             });
         })
         .with_middleware(|middleware, config| {
+            middleware.prepend(crate::http::middleware::response_cache::CacheForCloudflare);
             if config.section::<copy_preview::CopyPreview>().enabled {
                 middleware.append(copy_preview::ReadOnlyCopy);
             }
