@@ -517,9 +517,7 @@ async fn save(resource: Resource, id: Option<i64>, request: Request) -> laravel:
             }
             values = values.set("original_content", false);
         }
-        values = values
-            .set("slug", text(&input, "title").slug())
-            .set("html", content::editorial(text(&input, "text"))?);
+        values = values.set("slug", text(&input, "title").slug());
         if text(&input, "intent") == "schedule" {
             values = values.set(
                 "publish_date",
@@ -590,11 +588,14 @@ async fn save(resource: Resource, id: Option<i64>, request: Request) -> laravel:
             Taggable::new("App\\Models\\Post", id)
                 .sync_names(&Tags::new("en")?, &names, None)
                 .await?;
+            crate::publication::post_saved(id).await?;
         }
         Ok(id)
     })
     .await?;
-    invalidate().await?;
+    if resource.slug != "posts" {
+        invalidate().await?;
+    }
     Ok(Redirect::to(format!("/admin/{}/{id}/edit", resource.slug))
         .with("status", "Saved successfully.")
         .into_response())
@@ -621,21 +622,25 @@ pub async fn action(
                 .with("status", "Deleted successfully."));
         }
         ("posts", "schedule") => {
-            if Post::query()
-                .find(id)
-                .await?
-                .or_abort(404)?
-                .publish_date
-                .is_none()
-            {
-                let date = crate::community::next_free_publish_date().await?;
-                Post::query()
-                    .filter(Post::id.eq(id))
-                    .update()
-                    .publish_date(date)
-                    .await?;
-                invalidate().await?;
-            }
+            db::transaction(async |_| {
+                if Post::query()
+                    .find(id)
+                    .await?
+                    .or_abort(404)?
+                    .publish_date
+                    .is_none()
+                {
+                    let date = crate::community::next_free_publish_date().await?;
+                    Post::query()
+                        .filter(Post::id.eq(id))
+                        .update()
+                        .publish_date(date)
+                        .await?;
+                    crate::publication::post_saved(id).await?;
+                }
+                Ok(())
+            })
+            .await?;
         }
         ("links", "approve") => {
             crate::community::approve_link(id).await?;

@@ -312,10 +312,20 @@ async fn schedule_actions_are_idempotent_and_create_and_schedule_keeps_a_draft()
 #[tokio::test]
 async fn post_save_regenerates_editorial_html_and_bulk_delete_cleans_tag_pivots() {
     let app = app().await;
+    app.travel_to(
+        "2026-03-29T22:15:00Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
     let user = admin(&app).await;
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_dont_see("Markdown fixture");
     app.post("/admin/posts")
         .acting_as(&user)
-        .form(json!({"title":"Markdown fixture","text":"**Important**","tags":"rust, php"}))
+        .form(json!({"title":"Markdown fixture","text":"**Important**","tags":"rust, php","published":"true","publish_date":"2030-01-01T12:00:00"}))
         .await
         .assert_status(302);
     app.scope(async || {
@@ -327,6 +337,43 @@ async fn post_save_regenerates_editorial_html_and_bulk_delete_cleans_tag_pivots(
                 .contains("<strong>Important</strong>")
         );
         assert_eq!(post.taggable().tags().get().await?.len(), 2);
+        assert!(post.published);
+        assert_eq!(
+            post.publish_date.unwrap().to_string(),
+            "2026-03-30T00:15:00"
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_see("Markdown fixture");
+    app.travel_to(
+        "2026-03-30T10:23:41Z"
+            .parse::<laravel::time::Timestamp>()
+            .unwrap(),
+    )
+    .freeze_time();
+    app.post("/admin/posts/1")
+        .acting_as(&user)
+        .form(json!({"title":"Updated fixture","text":"**Revised**","tags":"rust","published":"true","publish_date":"2026-03-30T00:15:00"}))
+        .await
+        .assert_status(302);
+    app.scope(async || {
+        let post = Post::query().find(1).await?.unwrap();
+        assert_eq!(
+            post.publish_date.unwrap().to_string(),
+            "2026-03-30T12:23:41"
+        );
+        assert!(
+            post.html
+                .as_deref()
+                .unwrap()
+                .contains("<strong>Revised</strong>")
+        );
+        assert_eq!(post.taggable().tags().get().await?.len(), 1);
         Ok::<_, laravel::Error>(())
     })
     .await
