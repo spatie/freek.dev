@@ -253,6 +253,38 @@ pub(crate) const CLOUD_POSTS: [(i64, &str, bool, &str); 3] = [
     ),
 ];
 
+pub(crate) async fn seed_cloud_preview(tx: &mut db::AnyTransaction<'_>) -> laravel::Result<()> {
+    for (id, title, original, html) in CLOUD_POSTS {
+        tx.query("INSERT INTO posts (id,title,slug,text,html,published,archived,original_content,author,publish_date,preview_secret) VALUES (?,?,?,?,?,TRUE,FALSE,?,'Freek Van der Herten','2026-11-30 12:00:00',UPPER(SHA2(RANDOM_BYTES(32),256)))")
+            .bind(id)
+            .bind(title)
+            .bind(format!("fixture-{id}"))
+            .bind(html)
+            .bind(html)
+            .bind(original)
+            .insert()
+            .await?;
+    }
+    for (id, name) in [(1_i64, "laravel"), (2, "php"), (3, "architecture")] {
+        let translation = serde_json::json!({"en":name}).to_string();
+        tx.query("INSERT INTO tags (id,name,slug) VALUES (?,?,?)")
+            .bind(id)
+            .bind(&translation)
+            .bind(&translation)
+            .insert()
+            .await?;
+    }
+    for (post, tag) in [(1_i64, 1_i64), (1, 2), (2, 2), (3, 3)] {
+        tx.query("INSERT INTO taggables (tag_id,taggable_type,taggable_id) VALUES (?,?,?)")
+            .bind(tag)
+            .bind("App\\Models\\Post")
+            .bind(post)
+            .insert()
+            .await?;
+    }
+    Ok(())
+}
+
 async fn seed_posts() -> laravel::Result<()> {
     for (id, title, original, html) in CLOUD_POSTS {
         create!(Post {

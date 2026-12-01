@@ -52,6 +52,7 @@ pub fn command_allowed(config: &Config, arguments: &[String]) -> bool {
         || arguments.first().is_some_and(|command| command == "serve")
         || arguments == ["migrate", "--force"]
         || arguments == ["fixtures:reopen-preview"]
+        || arguments == ["fixtures:reset-preview"]
 }
 
 pub fn validate(config: &Config) -> laravel::Result<()> {

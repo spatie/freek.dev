@@ -60,7 +60,16 @@ fn require(condition: bool, message: &'static str) -> laravel::Result<()> {
 
 #[laravel::console::command("fixtures:reopen-preview")]
 pub async fn reopen(console: &mut Console) -> laravel::Result<()> {
-    verify_and_reopen(console).await.map_err(|error| {
+    run(console, false).await
+}
+
+#[laravel::console::command("fixtures:reset-preview")]
+pub async fn reset(console: &mut Console) -> laravel::Result<()> {
+    run(console, true).await
+}
+
+async fn run(console: &mut Console, reset: bool) -> laravel::Result<()> {
+    verify_and_reopen(console, reset).await.map_err(|error| {
         // Only our compile-time rejection text is printable, never database messages or values.
         let reason = error.downcast_ref::<FixtureRejection>().map_or(
             "Database/configuration operation failed at the last reported check",
@@ -68,11 +77,15 @@ pub async fn reopen(console: &mut Console) -> laravel::Result<()> {
         );
         laravel::Error::msg(format!("Fixture preview remains closed: {reason}"))
     })?;
-    console.info("Verified existing synthetic fixtures, empty copy ledger, idle restore locks and native migrations; sanitized fixture secrets/runtime state and atomically reopened the isolated preview. No fixtures reset or reseeded.");
+    console.info(if reset {
+        "Reset isolated fixture data and reseeded app-owned posts/tags; verified migrations, fixture content and idle copy ownership before atomically reopening."
+    } else {
+        "Verified existing synthetic fixtures, empty copy ledger, idle restore locks and native migrations; sanitized fixture secrets/runtime state and atomically reopened the isolated preview. No fixtures reset or reseeded."
+    });
     Ok(())
 }
 
-async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
+async fn verify_and_reopen(console: &mut Console, reset: bool) -> laravel::Result<()> {
     let config = laravel::config();
     require(
         crate::copy_preview::enabled() && config.app.url == APP_URL,
@@ -151,6 +164,52 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
     console.info(format!(
         "Isolated reset-token rows awaiting approved sanitation={pending_reset_tokens}; readiness=false."
     ));
+    let mut reset_tokens = 0;
+    let mut fixture_reset_counts = Vec::new();
+    if reset {
+        require(
+            tx.query("SELECT COUNT(*) FROM rust_copy_preview_state")
+                .scalar::<i64>()
+                .await?
+                == Some(1),
+            "Ambiguous readiness state",
+        )?;
+        verify_migrations(&mut tx).await?;
+        // Preserve schema/ledger/guard rows. Delete known FK children first without disabling
+        // constraints; all data removal and reseeding rolls back if any later check fails.
+        let children = [
+            "links",
+            "posts",
+            "taggables",
+            "seen_feed_items",
+            "monitored_scheduled_task_log_items",
+            "rust_monitored_scheduled_task_log_items",
+            "rust_job_batch_jobs",
+        ];
+        let ordered = children.into_iter().chain(
+            tables
+                .iter()
+                .map(String::as_str)
+                .filter(|table| !children.contains(table)),
+        );
+        for table in ordered {
+            if matches!(
+                table,
+                "migrations" | "rust_copy_preview_state" | "rust_copy_transfers"
+            ) {
+                continue;
+            }
+            let removed = tx
+                .query(AssertSqlSafe(format!("DELETE FROM `{table}`")))
+                .delete()
+                .await?;
+            if table == "password_reset_tokens" {
+                reset_tokens += removed;
+            }
+            fixture_reset_counts.push(format!("{table}={removed}"));
+        }
+        crate::fixtures::seed_cloud_preview(&mut tx).await?;
+    }
     console.info("Checking required-empty accounts, durable authentication/history and other content tables.");
     for table in &tables {
         if RUNTIME_TABLES.contains(&table.as_str())
@@ -202,7 +261,6 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
     }
     // Only this finite runtime inventory is disposable, after all fixture and ownership gates.
     // DELETE (not TRUNCATE) keeps every removal atomic with secret rotation and readiness.
-    let mut reset_tokens = 0;
     let mut runtime_counts = Vec::new();
     for table in RUNTIME_TABLES {
         let removed = tx
@@ -210,7 +268,7 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
             .delete()
             .await?;
         if table == "password_reset_tokens" {
-            reset_tokens = removed;
+            reset_tokens += removed;
         }
         runtime_counts.push(format!("{table}={removed}"));
         require(
@@ -236,6 +294,12 @@ async fn verify_and_reopen(console: &mut Console) -> laravel::Result<()> {
         .update()
         .await?;
     tx.commit().await?;
+    if reset {
+        console.info(format!(
+            "Committed isolated fixture reset rows removed: {}.",
+            fixture_reset_counts.join(", ")
+        ));
+    }
     console.info(format!(
         "Committed isolated runtime rows removed: {}.",
         runtime_counts.join(", ")

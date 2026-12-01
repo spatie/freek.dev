@@ -524,8 +524,8 @@ class NativeFixtureReopenTests(unittest.TestCase):
             runtime_counts = {table: copy.query(connection, f"SELECT COUNT(*) FROM `{table}`") for table in runtime}
             baseline = copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id")
 
-            def rejected(overrides=None, reason=None):
-                result = command("fixtures:reopen-preview", overrides=overrides)
+            def rejected(overrides=None, reason=None, operation="fixtures:reopen-preview"):
+                result = command(operation, overrides=overrides)
                 self.assertNotEqual(result.returncode, 0)
                 output = result.stdout.decode() + result.stderr.decode()
                 if reason:
@@ -598,6 +598,52 @@ class NativeFixtureReopenTests(unittest.TestCase):
             self.assertIn("reset-token rows awaiting approved sanitation=2; readiness=false", result.stdout.decode() + result.stderr.decode())
             self.assertIn("reset tokens removed=2; reset tokens remaining=0; readiness=true", result.stdout.decode() + result.stderr.decode())
             self.assertNotEqual(command("fixtures:reopen-preview").returncode, 0, "Already-open state is not a force-reopen path")
+            original = baseline
+            copy.query(connection, "UPDATE rust_copy_preview_state SET ready=FALSE")
+            copy.query(connection, "UPDATE posts SET html='ambiguous old fixture',preview_secret='short'")
+            copy.query(connection, "INSERT INTO users (id,name,email,password) VALUES (1,'Not a fixture','real@example.invalid','private')")
+            copy.query(connection, "INSERT INTO links (user_id,title,slug,url,status) VALUES (1,'Old link','old','https://example.invalid','pending')")
+            copy.query(connection, "INSERT INTO suspicious_login_attempts_v1 VALUES (9)")
+            copy.query(connection, "INSERT INTO password_reset_tokens (email,token) VALUES ('unclassified-reset-two','not-a-token-one')")
+            for sql in runtime.values():
+                if sql:
+                    copy.query(connection, sql)
+            runtime_counts = {table: copy.query(connection, f"SELECT COUNT(*) FROM `{table}`") for table in runtime}
+            baseline = copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id")
+            rejected({"APP_URL": "https://freek.dev"}, operation="fixtures:reset-preview")
+            for change, undo, reason in [
+                ("INSERT INTO rust_copy_transfers VALUES ('pending-reset-copy')", "DELETE FROM rust_copy_transfers", "Copy ledger is not empty"),
+                ("CREATE TABLE unknown_private_state (id INT PRIMARY KEY)", "DROP TABLE unknown_private_state", "unrecognized table count 1"),
+                ("ALTER TABLE rust_copy_preview_state ADD CONSTRAINT fixture_stay_closed CHECK (ready=0)", "ALTER TABLE rust_copy_preview_state DROP CONSTRAINT fixture_stay_closed", "Database/configuration operation failed at the last reported check"),
+            ]:
+                copy.query(connection, change)
+                try:
+                    rejected(reason=reason, operation="fixtures:reset-preview")
+                    for table in ("users", "links", "suspicious_login_attempts_v1"):
+                        self.assertEqual(copy.query(connection, f"SELECT COUNT(*) FROM `{table}`"), ((1,),), table)
+                finally:
+                    copy.query(connection, undo)
+            migration = copy.query(connection, "SELECT migration,batch FROM migrations WHERE migration='2026_12_01_000008_upgrade_native_search'")[0]
+            copy.query(connection, "DELETE FROM migrations WHERE migration=%s", (migration[0],))
+            try:
+                rejected(reason="Migration inventory differs", operation="fixtures:reset-preview")
+            finally:
+                copy.query(connection, "INSERT INTO migrations (migration,batch) VALUES (%s,%s)", migration)
+            lock = "freek-copy:" + hashlib.sha256(f"{cloud.TARGET_HOST}:3306/{name}".encode()).hexdigest()[:40]
+            copy.query(connection, "SELECT GET_LOCK(%s,0)", (lock,))
+            try:
+                rejected(reason="Restore is active or pending", operation="fixtures:reset-preview")
+            finally:
+                copy.query(connection, "SELECT RELEASE_LOCK(%s)", (lock,))
+            result = command("fixtures:reset-preview")
+            self.assertEqual(result.returncode, 0, result.stdout.decode() + result.stderr.decode())
+            self.assertIn("Committed isolated fixture reset rows removed:", result.stdout.decode() + result.stderr.decode())
+            self.assertEqual(copy.query(connection, "SELECT ready FROM rust_copy_preview_state"), ((1,),))
+            self.assertEqual(copy.query(connection, "SELECT id,title,slug,text,html,published,original_content FROM posts ORDER BY id"), original)
+            for table in [*runtime, "users", "links", "suspicious_login_attempts_v1", "rust_copy_transfers"]:
+                self.assertEqual(copy.query(connection, f"SELECT COUNT(*) FROM `{table}`"), ((0,),), table)
+            self.assertEqual(copy.query(connection, "SELECT COUNT(*) FROM posts WHERE preview_secret REGEXP '^[A-F0-9]{64}$'"), ((3,),))
+            self.assertNotEqual(command("fixtures:reset-preview").returncode, 0, "Reset also requires closed readiness")
 
 
 if __name__ == "__main__":

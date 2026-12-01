@@ -184,6 +184,7 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                 commands.add::<fixtures::fixture_command>();
                 commands.add::<fixtures::cloud_command>();
                 commands.add::<fixture_reopen::reopen>();
+                commands.add::<fixture_reopen::reset>();
             }
             commands.add::<search::Crawl>();
             commands.add::<newsletter::sync_campaigns>();
