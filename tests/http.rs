@@ -757,6 +757,36 @@ async fn archive_groups_three_available_years_and_preserves_source_navigation() 
         .assert_see("No posts have been published yet.");
 }
 
+#[test]
+fn shared_cluster_copy_requires_exact_private_schema_and_scoped_runtime_identity() {
+    let mut config = laravel::config::Config::default();
+    config.app.env = laravel::config::app::Environment::Production;
+    config.app.url = "https://freek-dev-rust-private-blog-checkpoint-rw3phi.laravel.cloud".into();
+    config.set(freek_dev::copy_preview::CopyPreview {
+        enabled: true,
+        asset_origin: None,
+    });
+    let private = "mysql://rust_copy_rw_01a22dc0bc9671bc:synthetic-fixture-password@db-a2e4b5ec-f387-449e-a689-09bd199063af.eu-central-1.db.laravel.cloud:3306/freek_migration_test_rust";
+    config.database.default = "copy".into();
+    config
+        .database
+        .add_connection("copy", ConnectionConfig::new(private));
+    assert!(freek_dev::copy_preview::validate(&config).is_ok());
+    for unsafe_url in [
+        private.replace("freek_migration_test_rust", "freek_dev"),
+        private.replace("rust_copy_rw_01a22dc0bc9671bc", "cloud_default"),
+        private.replace(".db.laravel.cloud", ".public.db.laravel.cloud"),
+        private.replace(":3306/", ":3307/"),
+        private.replace("db-a2e4b5ec-f387-449e-a689-09bd199063af", "another-cluster"),
+        format!("{private}?ssl-mode=disabled"),
+    ] {
+        config
+            .database
+            .add_connection("copy", ConnectionConfig::new(unsafe_url));
+        assert!(freek_dev::copy_preview::validate(&config).is_err());
+    }
+}
+
 #[tokio::test]
 async fn newsletter_landing_uses_latest_campaign_and_retains_confirmation_urls() {
     use freek_dev::models::NewsletterCampaign;

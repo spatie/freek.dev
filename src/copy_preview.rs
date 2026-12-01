@@ -73,7 +73,15 @@ pub fn validate(config: &Config) -> laravel::Result<()> {
                     || (matches!(url.host_str(), Some("localhost" | "127.0.0.1"))
                         && url.path().starts_with("/freek_migration_test"))
             } else {
-                url.scheme() == "mysql" && url.path() == "/freek_migration_test_cloud"
+                url.scheme() == "mysql"
+                    && (url.path() == "/freek_migration_test_cloud"
+                        || (url.path() == "/freek_migration_test_rust"
+                            && url.host_str() == Some("db-a2e4b5ec-f387-449e-a689-09bd199063af.eu-central-1.db.laravel.cloud")
+                            && url.port().is_none_or(|port| port == 3306)
+                            && url.username() == "rust_copy_rw_01a22dc0bc9671bc"
+                            && url.password().is_some_and(|password| !password.is_empty())
+                            && url.query().is_none()
+                            && url.fragment().is_none()))
             }
         })) && connection.read.is_none()
             && connection.write.is_none()

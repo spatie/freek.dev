@@ -28,9 +28,9 @@ RESERVE = 128 * 1024 * 1024
 CONTEXT = b"freek-copy-dump-v1\0"
 PROTECTED = {"rust_copy_preview_state", "rust_copy_transfers"}
 SOURCE_TABLES = set("""
-ads cache cache_locks failed_jobs job_batches jobs links login_attempts media migrations
+action_events ads cache cache_locks failed_jobs job_batches jobs links login_attempts media migrations
 monitored_feeds monitored_scheduled_task_log_items monitored_scheduled_tasks
-newsletter_campaigns newsletter_testimonials password_reset_tokens password_resets
+newsletter_campaigns newsletter_testimonials old_campaigns password_reset_tokens password_resets
 personal_access_tokens posts redirects response_cache seen_feed_items sessions
 site_search_configs site_search_documents taggables tags talks users videos webhook_calls
 """.split())
