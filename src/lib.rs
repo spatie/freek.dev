@@ -123,6 +123,8 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
             });
             let mut og = config.section::<spatie_og_image::Config>().clone();
             og.register_routes = false;
+            // A full-blog preheat can take several days under the shared capture limit.
+            og.metadata_ttl = std::time::Duration::from_secs(7 * 86400);
             og.rate_limit = Some((
                 "screenshots:cloudflare".into(),
                 laravel::rate_limit::Limit::per(1, std::time::Duration::from_secs(20)),
@@ -185,6 +187,7 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
             commands.add::<popular::refresh_command>();
             commands.add::<schedules::clear>();
             commands.add::<publication::publish_scheduled>();
+            commands.add::<post_images::preheat>();
         })
         .with_views(|views, _| {
             views.namespace("blog", laravel::embed!("resources/views"));
@@ -208,7 +211,9 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
             routing.health("/up");
             routing.web(|route| {
                 admin::routes(route);
-                route.get("/community", community::index);
+                route
+                    .get("/community", community::index)
+                    .middleware(post_images::PostImageMetadata);
                 route.get("/community/thanks", community::thanks);
                 route
                     .get("/community/link/create", community::form)
@@ -275,26 +280,52 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                     .middleware(laravel::http::middleware::ValidateSignature);
             });
             routing.routes(move |route| {
-                route.get("/", posts::index).middleware(cache.clone());
+                route
+                    .get("/", posts::index)
+                    .middleware(cache.clone())
+                    .middleware(post_images::PostImageMetadata);
                 route
                     .get("/originals", posts::index)
-                    .middleware(cache.clone());
-                route.get("/search", search::show);
-                route.get("/about", pages::static_page);
-                route.get("/advertising", pages::static_page);
-                route.get("/legal", pages::static_page);
-                route.get("/music", pages::music);
-                route.get("/speaking", pages::speaking);
+                    .middleware(cache.clone())
+                    .middleware(post_images::PostImageMetadata);
+                route
+                    .get("/search", search::show)
+                    .middleware(post_images::PostImageMetadata);
+                route
+                    .get("/about", pages::static_page)
+                    .middleware(post_images::PostImageMetadata);
+                route
+                    .get("/advertising", pages::static_page)
+                    .middleware(post_images::PostImageMetadata);
+                route
+                    .get("/legal", pages::static_page)
+                    .middleware(post_images::PostImageMetadata);
+                route
+                    .get("/music", pages::music)
+                    .middleware(post_images::PostImageMetadata);
+                route
+                    .get("/speaking", pages::speaking)
+                    .middleware(post_images::PostImageMetadata);
                 route
                     .get("/uses", posts::uses)
                     .middleware(post_images::PostImageMetadata);
                 route.get("/og-image/{filename}", post_images::image);
                 route.get("/demo", posts::index);
-                route.get("/archive", pages::archive);
-                route.get("/archive/{year}", pages::archive);
-                route.get("/topics", topics::index);
-                route.get("/topics/{slug}", topics::show);
-                route.get("/tags/{slug}", topics::show);
+                route
+                    .get("/archive", pages::archive)
+                    .middleware(post_images::PostImageMetadata);
+                route
+                    .get("/archive/{year}", pages::archive)
+                    .middleware(post_images::PostImageMetadata);
+                route
+                    .get("/topics", topics::index)
+                    .middleware(post_images::PostImageMetadata);
+                route
+                    .get("/topics/{slug}", topics::show)
+                    .middleware(post_images::PostImageMetadata);
+                route
+                    .get("/tags/{slug}", topics::show)
+                    .middleware(post_images::PostImageMetadata);
                 route.get("/feed", feeds::show).middleware(cache.clone());
                 route
                     .get("/feed/php", feeds::show)
@@ -311,7 +342,9 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                         "/1598-how-to-check-which-version-of-php-you-are-running",
                     )
                 });
-                route.get("/newsletter", newsletter::index);
+                route
+                    .get("/newsletter", newsletter::index)
+                    .middleware(post_images::PostImageMetadata);
                 for path in [
                     "/newsletter/confirm",
                     "/newsletter/confirmed",
@@ -319,10 +352,16 @@ pub fn application() -> laravel::Result<ApplicationBuilder> {
                     "/newsletter/dislike",
                     "/newsletter/recommend/thanks",
                 ] {
-                    route.get(path, newsletter::status);
+                    route
+                        .get(path, newsletter::status)
+                        .middleware(post_images::PostImageMetadata);
                 }
-                route.get("/newsletter/archive", newsletter::archive);
-                route.get("/newsletter/archive/{slug}", newsletter::campaign);
+                route
+                    .get("/newsletter/archive", newsletter::archive)
+                    .middleware(post_images::PostImageMetadata);
+                route
+                    .get("/newsletter/archive/{slug}", newsletter::campaign)
+                    .middleware(post_images::PostImageMetadata);
                 route
                     .get("/{post}", posts::show)
                     .middleware(post_images::PostImageMetadata);

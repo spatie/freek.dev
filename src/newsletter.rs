@@ -49,9 +49,15 @@ pub async fn campaign(Params(slug): Params<String>) -> laravel::Result<View> {
         .await?
         .or_abort(404)?;
     let campaign_date = campaign_date(&campaign)?;
+    let og_template = if crate::copy_preview::enabled() {
+        String::new()
+    } else {
+        spatie_og_image::Template::view(view("blog::og-newsletter", data! {campaign => &campaign}))?
+            .render()?
+    };
     Ok(view(
         "blog::newsletter-campaign",
-        data! { campaign, campaign_date },
+        data! { campaign, campaign_date, og_template },
     ))
 }
 

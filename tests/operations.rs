@@ -871,10 +871,15 @@ async fn publication_defaults_and_copy_mode_never_contact_providers() {
                 &laravel::config(),
                 &["og-image:generate".into()]
             ));
+            assert!(!freek_dev::post_images::command_allowed(
+                &laravel::config(),
+                &["app:preheat-og-images".into()]
+            ));
             Ok::<_, laravel::Error>(())
         })
         .await
         .unwrap();
+        app.command("app:preheat-og-images").await.assert_failed();
         if copy {
             app.command("blog:publish-scheduled-posts")
                 .await
@@ -888,6 +893,263 @@ async fn publication_defaults_and_copy_mode_never_contact_providers() {
             .await
             .assert_successful();
         http.assert_nothing_sent();
+    }
+}
+
+#[tokio::test]
+async fn static_and_newsletter_cards_prepare_without_providers_and_respect_copy_mode() {
+    use freek_dev::models::NewsletterCampaign;
+    use laravel::model::create;
+    for copy in [false, true] {
+        let app = publication_app(false, copy).await;
+        let http = app
+            .scope(async || client::fake().prevent_stray_requests())
+            .await;
+        app.scope(async || {
+            create!(NewsletterCampaign {
+                id: 1_i64,
+                mailcoach_uuid: "fixture-card",
+                name: "freek.dev newsletter #123: <Rust> & PHP",
+                slug: "card",
+                edition_number: 123_i64,
+                web_view_html: "<p>Fixture</p>",
+                sent_at: "2026-01-01T12:00:00Z".parse::<laravel::time::Timestamp>()?,
+            })
+            .await?;
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        let mut default_url = None;
+        for path in [
+            "/",
+            "/about",
+            "/advertising",
+            "/legal",
+            "/search",
+            "/music",
+            "/originals",
+            "/speaking",
+            "/uses",
+            "/newsletter",
+            "/community",
+            "/archive",
+            "/topics",
+            "/newsletter/archive",
+            "/newsletter/confirmed",
+            "/newsletter/archive/card",
+        ] {
+            let page = app.get(path).await;
+            page.assert_ok();
+            let html = page.text();
+            let document = scraper::Html::parse_document(&html);
+            let selector = scraper::Selector::parse("meta[property='og:image']").unwrap();
+            let images = document.select(&selector).collect::<Vec<_>>();
+            if copy {
+                assert!(images.is_empty(), "{path}");
+                assert!(!html.contains("data-og-image"));
+                continue;
+            }
+            assert_eq!(images.len(), 1, "{path}");
+            let image_url = images[0].value().attr("content").unwrap();
+            if path == "/newsletter/archive/card" {
+                assert_ne!(default_url.as_deref(), Some(image_url));
+            } else {
+                if let Some(default_url) = &default_url {
+                    assert_eq!(image_url, default_url, "{path}");
+                }
+                default_url = Some(image_url.to_owned());
+            }
+            app.get(url::Url::parse(image_url).unwrap().path())
+                .await
+                .assert_status(302);
+        }
+        if !copy {
+            let preview = app.get("/about?ogimage").await;
+            preview
+                .assert_ok()
+                .assert_see("Freek Van der Herten's blog on Laravel, PHP and AI");
+            let preview = app.get("/newsletter/archive/card?ogimage").await;
+            preview
+                .assert_ok()
+                .assert_see("freek.dev newsletter #123: <Rust> & PHP");
+            assert!(!preview.text().contains("<Rust>"));
+        }
+        app.get("/newsletter/archive/missing?ogimage")
+            .await
+            .assert_not_found();
+        app.command("app:preheat-og-images").await.assert_failed();
+        app.scope(async || {
+            assert!(!freek_dev::post_images::command_allowed(
+                &laravel::config(),
+                &["app:preheat-og-images".into()]
+            ));
+            assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        http.assert_nothing_sent();
+    }
+}
+
+#[tokio::test]
+async fn preheat_selects_public_non_tweets_and_all_static_pages_and_continues_after_failure() {
+    use freek_dev::models::Post;
+    use laravel::{model::create, storage};
+    use spatie_tags::{HasTags, Tags};
+    for fail_first in [false, true] {
+        let app = publication_app(true, false).await;
+        app.scope(async || {
+            storage::fake("public")?;
+            for id in 1_i64..=5 {
+                let post = create!(Post {
+                    id,
+                    title: format!("Preheat {id}"),
+                    slug: format!("preheat-{id}"),
+                    published: id != 2,
+                    archived: id == 4,
+                    original_content: true,
+                    shared_tweet_url: if id == 5 {
+                        Some("https://x.com/example/status/123")
+                    } else {
+                        None
+                    },
+                    preview_secret: "synthetic-draft-token",
+                })
+                .await?;
+                if id == 3 {
+                    post.taggable()
+                        .sync_names(&Tags::new("en")?, &["tweet"], None)
+                        .await?;
+                }
+            }
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        let post_html = app.get("/1-preheat-1").await.text();
+        let static_html = app.get("/about").await.text();
+        let http = app
+            .scope(async || {
+                client::fake()
+                    .prevent_stray_requests()
+                    .with(
+                        "http://localhost/1-preheat-1",
+                        client::response()
+                            .status(if fail_first { 503 } else { 200 })
+                            .body(post_html),
+                    )
+                    .with("http://localhost/*", client::response().body(static_html))
+                    .with(
+                        "https://api.cloudflare.com/*",
+                        client::response()
+                            .body(include_bytes!("../public/images/og-image.jpg").to_vec()),
+                    )
+            })
+            .await;
+        app.command("app:preheat-og-images")
+            .await
+            .assert_successful()
+            .assert_error_output_contains(if fail_first {
+                "11 prepared, 1 failed"
+            } else {
+                "12 prepared, 0 failed"
+            });
+        let requests = http
+            .recorded()
+            .into_iter()
+            .map(|(request, _)| url::Url::parse(request.url()).unwrap().path().to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            requests,
+            [
+                "/1-preheat-1",
+                "/",
+                "/about",
+                "/advertising",
+                "/legal",
+                "/search",
+                "/music",
+                "/originals",
+                "/speaking",
+                "/uses",
+                "/newsletter",
+                "/community"
+            ]
+        );
+        app.scope(async || {
+            assert_eq!(
+                laravel::db::table("rust_jobs").count().await?,
+                if fail_first { 1 } else { 2 }
+            );
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        app.command("app:preheat-og-images")
+            .await
+            .assert_successful();
+        app.scope(async || {
+            assert_eq!(
+                laravel::db::table("rust_jobs").count().await?,
+                if fail_first { 1 } else { 2 }
+            );
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+        app.travel(std::time::Duration::from_secs(2 * 86400));
+        app.command("queue:work database --queue=og-images --stop-when-empty --max-time=5")
+            .await
+            .assert_successful();
+        http.assert_sent_count(25);
+        http.assert_sent(|request| {
+            request.url().contains("api.cloudflare.com")
+                && request.json::<serde_json::Value>().unwrap()["html"]
+                    .as_str()
+                    .unwrap()
+                    .contains(if fail_first {
+                        "Freek Van der Herten's blog"
+                    } else {
+                        "Preheat 1"
+                    })
+        });
+        if !fail_first {
+            app.travel(std::time::Duration::from_secs(20));
+            app.command("queue:work database --queue=og-images --stop-when-empty --max-time=5")
+                .await
+                .assert_successful();
+            http.assert_sent_count(26);
+        }
+        for html in [
+            app.get("/about").await.text(),
+            app.get("/1-preheat-1").await.text(),
+        ]
+        .into_iter()
+        .take(if fail_first { 1 } else { 2 })
+        {
+            let document = scraper::Html::parse_document(&html);
+            let selector = scraper::Selector::parse("meta[property='og:image']").unwrap();
+            let image = document
+                .select(&selector)
+                .next()
+                .unwrap()
+                .value()
+                .attr("content")
+                .unwrap();
+            app.get(url::Url::parse(image).unwrap().path())
+                .await
+                .assert_ok()
+                .assert_header("content-type", "image/jpeg");
+        }
+        app.scope(async || {
+            assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
+            assert_eq!(laravel::db::table("rust_failed_jobs").count().await?, 0);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
     }
 }
 
