@@ -2575,6 +2575,19 @@ async fn search_preserves_rank_deduplicates_post_ids_and_hides_stale_private_rec
         let html = response.text();
         assert_eq!(html.matches("Older original").count(), 1);
         assert!(html.find("Older original").unwrap() < html.find("A curated link").unwrap());
+        let document = scraper::Html::parse_document(&html);
+        let rows: Vec<_> = document
+            .select(&scraper::Selector::parse("[data-search-results] li").unwrap())
+            .map(|row| {
+                row.text()
+                    .collect::<String>()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        assert!(rows[0].starts_with("Older original original Jan 1, 2026"));
+        assert!(rows[1].starts_with("A curated link Feb 1, 2026"));
     }
 }
 
