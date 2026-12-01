@@ -45,6 +45,7 @@ pub async fn schema() -> laravel::Result<()> {
             table.string("slug");
             table.text("text").nullable();
             table.text("html").nullable();
+            table.string("author").default("Freek Van der Herten");
             table.date_time("publish_date").nullable();
             table.boolean("published").default(false);
             table.boolean("archived").default(false);

@@ -52,7 +52,19 @@ pub async fn index(Query(query): Query<Listing>, request: Request) -> laravel::R
             text: link.text.unwrap_or_default(),
             date: link
                 .created_at
-                .map(|date| date.strftime("%b %-d, %Y").to_string())
+                .map(|date| {
+                    let day = date
+                        .to_zoned_datetime(laravel::time::tz::TimeZone::UTC)
+                        .day();
+                    let suffix = match (day % 10, day % 100) {
+                        (_, 11..=13) => "th",
+                        (1, _) => "st",
+                        (2, _) => "nd",
+                        (3, _) => "rd",
+                        _ => "th",
+                    };
+                    date.strftime(&format!("%b %-d{suffix} %Y")).to_string()
+                })
                 .unwrap_or_default(),
             author: author.name,
             twitter_handle: author.twitter_handle,

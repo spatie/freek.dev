@@ -10,6 +10,8 @@ pub struct Post {
     pub slug: String,
     pub text: Option<String>,
     pub html: Option<String>,
+    #[default]
+    pub author: String,
     pub publish_date: Option<DateTime>,
     pub published: bool,
     pub archived: bool,

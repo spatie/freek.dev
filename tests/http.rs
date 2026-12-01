@@ -69,6 +69,7 @@ async fn configured_app(
                 table.string("slug");
                 table.text("text").nullable();
                 table.text("html").nullable();
+                table.string("author").default("Freek Van der Herten");
                 table.date_time("publish_date").nullable();
                 table.boolean("published");
                 table.boolean("archived");
@@ -1191,6 +1192,13 @@ async fn post_id_routes_preserve_old_slug_behavior_and_private_previews() {
 async fn shared_tweets_keep_escaped_snapshots_local_links_and_source_post_metadata() {
     let app = app().await;
     app.scope(async || {
+        Post::query()
+            .find(1)
+            .await?
+            .unwrap()
+            .update()
+            .author("freekmurze & friends")
+            .await?;
         create!(Post {
             id: 5_i64,
             title: "A tweet & \"quoted title\"",
@@ -1283,7 +1291,7 @@ async fn shared_tweets_keep_escaped_snapshots_local_links_and_source_post_metada
     assert_eq!(pairs["url"], "http://localhost/5-shared-tweet");
     assert_eq!(pairs["text"], "A tweet & \"quoted title\"");
     let home = app.get("/").await;
-    home.assert_ok();
+    home.assert_ok().assert_see("by freekmurze & friends");
     let home = scraper::Html::parse_document(&home.text());
     let article = home
         .select(&select("article"))
@@ -1324,7 +1332,47 @@ async fn shared_tweets_keep_escaped_snapshots_local_links_and_source_post_metada
     app.get("/1-original")
         .await
         .assert_ok()
+        .assert_see("by freekmurze & friends")
         .assert_see_html("content=\"2026-01-01T10:00:00+01:00\"");
+    app.get("/originals")
+        .await
+        .assert_ok()
+        .assert_dont_see("by freekmurze & friends");
+}
+
+#[tokio::test]
+async fn community_dates_use_the_source_ordinal_format() {
+    let app = app().await;
+    app.scope(async || {
+        for day in [11, 12, 13, 21, 22, 23, 30] {
+            create!(freek_dev::models::Link {
+                user_id: 1_i64,
+                title: format!("Link on day {day}"),
+                slug: format!("day-{day}"),
+                url: format!("https://example.test/day-{day}"),
+                status: "approved",
+                created_at: format!("2026-11-{day}T23:30:00Z")
+                    .parse::<laravel::time::Timestamp>()?,
+            })
+            .await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    let page = app.get("/community").await;
+    page.assert_ok();
+    for date in [
+        "Nov 11th 2026",
+        "Nov 12th 2026",
+        "Nov 13th 2026",
+        "Nov 21st 2026",
+        "Nov 22nd 2026",
+        "Nov 23rd 2026",
+        "Nov 30th 2026",
+    ] {
+        page.assert_see(date);
+    }
 }
 
 #[tokio::test]

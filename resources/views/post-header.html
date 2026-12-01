@@ -6,7 +6,7 @@
   </{{ heading }}>
   <p class="text-sm text-gray-700">
     <a href="{{ post.path }}">{% if post.published_at %}<time datetime="{{ post.published_at }}">{{ post.date }}</time>{% else %}This post has not been published yet{% endif %}</a>
-    {% if post.external_url and not archived|default(false) %} – <a href="{{ post.external_url }}" target="_blank" rel="noopener noreferrer">{{ post.external_host }}</a>{% elif post.original %}{% if show_original_context %} by Freek Van der Herten{% endif %} – {{ post.reading_time }} minute read{% endif %}
+    {% if post.external_url and not archived|default(false) %} – <a href="{{ post.external_url }}" target="_blank" rel="noopener noreferrer">{{ post.external_host }}</a>{% elif post.original %}{% if show_original_context %} by {{ post.author }}{% endif %} – {{ post.reading_time }} minute read{% endif %}
     {% if post.submitted_by %} - submitted by {% if post.submitted_by.twitter_handle %}<a target="_blank" rel="noopener noreferrer" title="https://twitter.com/{{ post.submitted_by.twitter_handle }}" href="https://twitter.com/{{ post.submitted_by.twitter_handle }}">{{ post.submitted_by.name }}</a>{% else %}{{ post.submitted_by.name }}{% endif %}{% endif %}
   </p>
   {% if show_tags and post.tags %}
