@@ -45,13 +45,16 @@ pub async fn post_saved(id: i64) -> laravel::Result<()> {
     .await
 }
 
-/// Publish immediately, replacing any absent or future date with Brussels wall time.
+/// Publish immediately, setting the publication date to Brussels wall time.
 pub async fn publish_post(id: i64) -> laravel::Result<()> {
     crate::copy_preview::require_writable()?;
     db::transaction(async move |_| {
         db::table("posts")
             .filter(db::col("id").eq(id))
-            .update(values! {published: true})
+            .update(values! {
+                published: true,
+                publish_date: laravel::now().in_tz("Europe/Brussels")?.datetime(),
+            })
             .await?;
         post_saved(id).await
     })
@@ -61,8 +64,8 @@ pub async fn publish_post(id: i64) -> laravel::Result<()> {
 async fn publish_record(id: i64) -> laravel::Result<()> {
     db::table("posts")
         .filter(db::col("id").eq(id))
+        .filter(db::col("publish_date").is_null())
         .update(values! {
-            published: true,
             publish_date: laravel::now().in_tz("Europe/Brussels")?.datetime(),
         })
         .await?;
