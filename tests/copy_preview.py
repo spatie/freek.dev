@@ -346,15 +346,16 @@ class LocalCopyTests(unittest.TestCase):
         for terminate in (False, True):
             user, child = None, None
             with self.subTest(terminate=terminate), self.assertRaises(copy.CopyError):
-                with copy.time_limit(0.1), self.accounts.reader() as reader, copy.processes() as children:
+                with self.accounts.reader() as reader, copy.processes() as children:
                     user = reader.user
                     child = subprocess.Popen(["cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
                     children.append(child)
-                    if terminate:
-                        os.kill(os.getpid(), copy.signal.SIGTERM)
-                    else:
-                        with copy.time_limit(30):
-                            time.sleep(2)
+                    with copy.time_limit(0.1):
+                        if terminate:
+                            os.kill(os.getpid(), copy.signal.SIGTERM)
+                        else:
+                            with copy.time_limit(30):
+                                time.sleep(2)
             self.assertIsNotNone(user)
             self.assertFalse(self.accounts.exists(user))
             self.assertIsNotNone(child.poll())
