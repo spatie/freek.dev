@@ -1,4 +1,5 @@
 mod cache;
+mod maintenance;
 mod queue;
 pub mod services;
 mod session;
@@ -18,5 +19,6 @@ pub fn configure(config: &mut Config, env: &Env) {
         );
     }
     services::configure(config, env);
+    maintenance::configure(config, env);
     crate::preview::copy_preview::configure(config, env);
 }

@@ -46,6 +46,27 @@ async fn generate(id: i64, config: &TaggingConfig) -> laravel::Result<()> {
     {
         return Ok(());
     }
+    let mut names = suggest(&post, config).await?;
+    names.retain(|name| name != "tweet");
+    names.truncate(5);
+    // An editor may have supplied tags while the provider was responding.
+    if !names.is_empty()
+        && crate::http::handlers::topics::for_posts(&[id])
+            .await?
+            .remove(&id)
+            .unwrap_or_default()
+            .is_empty()
+    {
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        post.taggable()
+            .sync_names(&Tags::new("en")?, &names, None)
+            .await?;
+        crate::services::publication::invalidate().await?;
+    }
+    Ok(())
+}
+
+pub async fn suggest(post: &Post, config: &TaggingConfig) -> laravel::Result<Vec<String>> {
     if config.anthropic_key.is_empty() {
         return Err(laravel::Error::msg("Anthropic key is missing"));
     }
@@ -95,26 +116,10 @@ async fn generate(id: i64, config: &TaggingConfig) -> laravel::Result<()> {
         tags: Vec<String>,
     }
     let output: Output = serde_json::from_value(input.clone())?;
-    let names: Vec<_> = output
+    Ok(output
         .tags
         .iter()
         .map(|tag| tag.trim().to_lowercase())
-        .filter(|tag| !tag.is_empty() && tag != "tweet")
-        .take(5)
-        .collect();
-    // An editor may have supplied tags while the provider was responding.
-    if !names.is_empty()
-        && crate::http::handlers::topics::for_posts(&[id])
-            .await?
-            .remove(&id)
-            .unwrap_or_default()
-            .is_empty()
-    {
-        let names: Vec<_> = names.iter().map(String::as_str).collect();
-        post.taggable()
-            .sync_names(&Tags::new("en")?, &names, None)
-            .await?;
-        crate::services::publication::invalidate().await?;
-    }
-    Ok(())
+        .filter(|tag| !tag.is_empty())
+        .collect())
 }

@@ -58,6 +58,31 @@ Newsletter generation creates a Mailcoach draft; it never sends or schedules a c
 
 The native scheduler defines response-cache clearing, campaign sync, site-search crawling, popular-post refresh and scheduled publication in `Europe/Brussels`. Registration does not start a scheduler or worker. Database jobs require a separate `queue:work database` process and their native tables. Existing queued job names are explicitly retained across application-module moves.
 
+### Maintenance without a worker
+
+These commands run synchronously. This port does not add schedules or enable the production scheduler.
+
+| Command | Behavior |
+| --- | --- |
+| `app:review-post-tags [--dry-run] [--post=ID]` | Review tags on published, nonarchived posts, including posts already tagged. Calls Anthropic even when automatic tagging is disabled; requires its configured key. |
+| `app:backup-assets` | Copy new or different-size files from `object-storage` to `backups/assets/`. Never delete backups; report partial failures with a nonzero exit. |
+| `app:rewrite-asset-urls [--dry-run] [--post=ID]` | Rewrite existing bucket assets in posts, ads, videos and testimonial avatars to `OBJECT_STORAGE_URL`. Preserve missing files, fonts and timestamps; do not fire model events. |
+| `blog:update-external-urls-with-tweet-permalinks` | Fill empty external URLs on tweet posts from embedded Twitter links. |
+| `app:repair-oh-dear-seo [--dry-run]` | Apply the targeted PHP SEO repair, archive five posts and remove their search-index entries. Repeat-safe; not a migration. |
+| `backup:run [--only-db]`, `backup:clean`, `backup:monitor`, `backup:list` | Create ZIP backups, apply PHP retention and inspect backup health using the native backup package. |
+| `app:prune` | Prune native suspicious-login attempts after 365 days and schedule-monitor logs after 30 days, retaining pending pings. |
+| `health:check` | Run the endpoint's checks directly and fail on unhealthy results. Local disk usage warns above 90% and fails above 95%; Cloud skips disk usage. |
+
+Use `cargo run -- COMMAND` locally or the deployed application's console entry point. Database backups require the driver's dump executable, such as `mysqldump` for MySQL or `sqlite3` for file-backed SQLite. In-memory SQLite cannot be dumped by a separate process. `BACKUP_DISKS` defaults to `local`; select `backups` explicitly for remote archives. Object assets and backup disks use their separate `OBJECT_STORAGE_*` and `BACKUP_STORAGE_*` settings from `.env.example`, preserving any disks already supplied by the platform. Archive encryption uses `BACKUP_ARCHIVE_PASSWORD` when set. Notification channels remain empty, matching PHP.
+
+PHP scheduled `backup:clean` at 01:00 daily, `backup:run` at 03:00 daily (database-only on Cloud), conditional `app:backup-assets` at 03:30 daily in the background with a 30-minute grace period, model pruning at midnight daily with a 10-minute grace period, and `health:check` every ten minutes with a five-minute grace period. Times use `Europe/Brussels`. Tag review, asset URL rewriting and tweet permalink repair were manual; the PHP SEO repair was a one-off migration.
+
+#### Maintenance rollout
+
+No migration is added by these commands. Production's PHP migration ledger must not be passed to a generic Rust `migrate`. The native pruning commands depend on their existing native package tables; review and approve any missing additive schema separately. Keep the scheduler off and do not start a queue worker.
+
+Before approving a production rollout, test on a writable disposable copy with fake or isolated storage. Review `--dry-run` output for tag, asset URL and SEO changes. Verify a database backup and restore to a disposable database before any approved data repair. For SEO repair, review the targeted post IDs and URLs, run the command explicitly, then clear the response cache and purge the edge after verifying the result. The command deliberately does not purge automatically. Never perform these writes through the protected read-only preview.
+
 Production guest GET pages and feeds use a five-minute edge lifetime and a one-minute browser lifetime. Keep the edge lifetime bounded until live repeated-save checks prove eviction. Session cookies, authorization, draft previews, signed links and account/submission/admin routes bypass caching at the origin. An already-cached public response contains no private data or same-origin form tokens. Verify private-response safety and actual expiry before leaving Cloud's cache strategy enabled.
 
 ### Popular posts without a worker

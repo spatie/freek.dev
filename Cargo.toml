@@ -44,6 +44,7 @@ spatie-laravel-health = "=0.1.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 flareapp = { version = "=0.3.1", default-features = false, features = ["ureq", "backtrace", "macros", "dotenv", "laravel", "host-details"] }
 tracing = "0.1"
+spatie-laravel-backup = { version = "=0.1.2", features = ["database-mysql", "database-sqlite", "s3"] }
 
 [dev-dependencies]
 wiremock = "0.6"
@@ -51,6 +52,14 @@ tracing-subscriber = { version = "0.3", features = ["registry"] }
 
 [profile.dev]
 debug = 0
+
+# Generic route and middleware futures are instantiated in the application too.
+[profile.dev.package.freek-dev]
+opt-level = 1
+
+# S3 pending-file futures otherwise exhaust the stack in debug HTTP middleware.
+[profile.dev.package.laravel-rust-http]
+opt-level = 1
 
 [profile.release]
 debug = "limited"

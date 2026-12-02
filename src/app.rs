@@ -58,6 +58,7 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
             providers.add(spatie_suspicious_login::service_provider());
             providers.add(spatie_mailcoach_sdk::service_provider());
             providers.add(spatie_mailcoach_mailer::service_provider());
+            providers.add(spatie_backup::service_provider());
             providers.add(spatie_og_image::service_provider(
                 og_defaults,
                 disabled_capture,
@@ -105,6 +106,13 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
             commands.add::<console::migrate_post_images::migrate>();
             commands.add::<console::embeddings::generate>();
             commands.add::<console::embeddings::compute>();
+            commands.add::<console::backup_assets::backup_assets>();
+            commands.add::<console::prune::prune>();
+            commands.add::<console::repair_oh_dear_seo::repair>();
+            commands.add::<console::review_post_tags::review>();
+            commands.add::<console::rewrite_asset_urls::rewrite>();
+            commands.add::<console::update_tweet_permalinks::update_tweet_permalinks>();
+            commands.add::<health_endpoint::check>();
         })
         .with_views(|views, _| {
             views.namespace("blog", laravel::embed!("resources/views"));
