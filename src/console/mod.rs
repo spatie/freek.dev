@@ -1,6 +1,7 @@
 pub mod clear_response_cache;
 pub mod crawl_site_search;
 pub mod generate_newsletter;
+pub mod migrate_post_images;
 pub mod preheat_og_images;
 pub mod publish_scheduled_posts;
 pub mod refresh_popular_posts;

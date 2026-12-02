@@ -908,6 +908,7 @@ async fn committed_post_writes_return_success_when_the_queue_table_is_missing() 
     let app = app_with_database("sqlite::memory:", |config| {
         config.set(app::config::services::ImageConfig {
             enabled: true,
+            reconcile: false,
             cloudflare_account: "fixture-account".into(),
             cloudflare_token: "fixture-capture-token".into(),
         });
@@ -1000,6 +1001,7 @@ async fn all_nine_tools_work_with_the_original_php_mysql_schema_and_existing_row
     let app = app_with_database(&url, |config| {
         config.set(app::config::services::ImageConfig {
             enabled: true,
+            reconcile: false,
             cloudflare_account: "fixture-account".into(),
             cloudflare_token: "fixture-capture-token".into(),
         });

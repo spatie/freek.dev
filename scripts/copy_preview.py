@@ -36,7 +36,7 @@ site_search_configs site_search_documents taggables tags talks users videos webh
 """.split())
 NATIVE_TABLES = set("""
 rust_cache rust_cache_locks rust_jobs rust_failed_jobs rust_job_batches rust_job_batch_jobs
-rust_edge_invalidations
+rust_edge_invalidations rust_post_image_requests
 rust_sessions rust_monitored_scheduled_tasks rust_monitored_scheduled_task_log_items
 suspicious_login_attempts suspicious_login_attempts_v1 site_search_pages site_search_terms
 site_search_metadata site_search_fulltext

@@ -31,6 +31,7 @@ pub struct EdgeCacheConfig {
 #[derive(Clone, Default)]
 pub struct ImageConfig {
     pub enabled: bool,
+    pub reconcile: bool,
     pub cloudflare_account: String,
     pub cloudflare_token: String,
 }
@@ -101,6 +102,7 @@ pub fn configure(config: &mut Config, env: &Env) {
     });
     config.set(ImageConfig {
         enabled: env.get("BLOG_OG_CAPTURE_ENABLED").unwrap_or(false),
+        reconcile: env.get("BLOG_OG_RECONCILE_ENABLED").unwrap_or(false),
         cloudflare_account: env.get("CLOUDFLARE_ACCOUNT_ID").unwrap_or_default(),
         cloudflare_token: env.get("CLOUDFLARE_API_TOKEN").unwrap_or_default(),
     });
