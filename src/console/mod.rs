@@ -9,7 +9,7 @@ pub mod sync_newsletter_campaigns;
 use laravel::{event::Event, foundation::ApplicationBuilder, schedule::TaskResult};
 use spatie_schedule_monitor::{MonitoredTask, ScheduleMonitor};
 
-use crate::jobs::{edge_cache::PurgeEdgeCache, fetch_popular_posts::FetchPopularPosts};
+use crate::jobs::edge_cache::PurgeEdgeCache;
 
 pub fn install(builder: ApplicationBuilder) -> laravel::Result<ApplicationBuilder> {
     let crawl = MonitoredTask::new("site-search:crawl", "0 2 * * 1")?
@@ -72,7 +72,7 @@ pub fn install(builder: ApplicationBuilder) -> laravel::Result<ApplicationBuilde
             clear
                 .register(schedule.command("responsecache:clear"))
                 .on_success(purge_after_clear);
-            popular.register(schedule.job(FetchPopularPosts));
+            popular.register(schedule.command("analytics:refresh-popular"));
             newsletter.register(schedule.command("newsletter:sync-campaigns"));
             publish
                 .register(schedule.command("blog:publish-scheduled-posts"))

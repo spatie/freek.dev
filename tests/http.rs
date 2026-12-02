@@ -7,6 +7,8 @@ use spatie_tags::{HasTags, TagQuery, Tags};
 
 #[path = "../database/migrations/2026_12_01_000007_create_copy_preview_state.rs"]
 mod copy_state;
+#[path = "../database/migrations/2026_11_30_000003_create_rust_cache.rs"]
+mod native_cache;
 #[path = "../database/migrations/2026_11_30_000001_create_rust_queues.rs"]
 mod native_queue;
 
@@ -94,6 +96,7 @@ async fn configured_app(
         spatie_tags::migrate(&mut transaction).await?;
         spatie_suspicious_login::migrate(&mut transaction).await?;
         native_queue::migrate(&mut transaction).await?;
+        native_cache::migrate(&mut transaction).await?;
         copy_state::migrate(&mut transaction).await?;
         transaction
             .query("UPDATE rust_copy_preview_state SET ready = TRUE WHERE id = 1")
@@ -1224,12 +1227,13 @@ async fn keep_reading_preserves_related_priority_visibility_limits_and_reading_t
             .update()
             .related_post_ids(serde_json::json!([9, 3, 4, 999, 7, 6]))
             .await?;
-        laravel::cache::put(
-            "freekdev.popular-posts.v1",
-            vec![2_i64, 9, 1, 10, 11, 12],
-            std::time::Duration::from_secs(3600),
-        )
-        .await?;
+        laravel::cache::store("database")?
+            .put(
+                "freekdev.popular-posts.v1",
+                vec![2_i64, 9, 1, 10, 11, 12],
+                std::time::Duration::from_secs(3600),
+            )
+            .await?;
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -1306,7 +1310,9 @@ async fn keep_reading_preserves_related_priority_visibility_limits_and_reading_t
         ]
     );
     app.scope(async || {
-        laravel::cache::forget("freekdev.popular-posts.v1").await?;
+        laravel::cache::store("database")?
+            .forget("freekdev.popular-posts.v1")
+            .await?;
         Post::query()
             .find(1)
             .await?
@@ -2302,7 +2308,7 @@ async fn public_html_and_xml_cache_require_invalidation_and_isolate_header_varia
         .assert_see("Older original")
         .assert_dont_see("Latest title");
     app.scope(async || {
-        spatie_responsecache::ResponseCache::new("memory", "blog")
+        spatie_responsecache::ResponseCache::new("database", "blog")
             .clear()
             .await
     })

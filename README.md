@@ -60,6 +60,26 @@ The native scheduler defines response-cache clearing, campaign sync, site-search
 
 Production guest GET pages and feeds use a five-minute edge lifetime and a one-minute browser lifetime. Keep the edge lifetime bounded until live repeated-save checks prove eviction. Session cookies, authorization, draft previews, signed links and account/submission/admin routes bypass caching at the origin. An already-cached public response contains no private data or same-origin form tokens. Verify private-response safety and actual expiry before leaving Cloud's cache strategy enabled.
 
+### Popular posts without a worker
+
+`serve` starts the `popular-posts:refresh` tick immediately and checks again one minute after each invocation finishes. With `ANALYTICS_PROPERTY_ID` configured, it refreshes the latest due 04:00 or 16:00 `Europe/Brussels` slot, including a catch-up after downtime. It calls the same refresh service as `analytics:refresh-popular` directly, not a queued job. The scheduler remains off. Read-only copies and apps without a property ID skip the tick.
+
+Rankings, analytics report caching, completed slots, retry gates and refresh locks explicitly use the database store, even when `CACHE_STORE=memory`. The public blog response cache and all its invalidation paths also use that store, so a command or another replica can invalidate a warmed home page. Unrelated caches still use their configured store. An empty report or provider error leaves the last good ranking until its existing one-day expiry; an empty report completes the slot, while errors retry after five minutes. Competing ticks share that five-minute attempt gate. Commands and legacy jobs use the same three-minute lease; refresh work has a two-minute deadline. Interrupted work can retry after the gate and lease expire.
+
+Successful refreshes record an edge invalidation for the existing retry tick. They do not claim that the edge has already purged. Neither tick wakes a scaled-to-zero server; the next running server catches up the latest slot rather than replaying every missed slot.
+
+Before approving deployment, verify that the existing `rust_cache`, `rust_cache_locks` and `rust_edge_invalidations` tables exist and the database store points at the same shared database on every replica. This change adds no migration and does not alter Cloud settings. Deployment starts only this popular-post tick in addition to the existing edge tick, and moves public origin response caching to the database. Expect a cold public page cache on that transition. Check a real GA4 refresh and the resulting home page on every replica after deployment; loopback provider tests do not verify production credentials or GA permissions.
+
+Do not enable the scheduler for this rollout. Doing so would also run all five existing schedules in Brussels time:
+
+| Schedule | What would run |
+| --- | --- |
+| Monday 02:00 | `site-search:crawl --sync` on Cloud, a full inline crawl; `site-search:crawl` elsewhere |
+| Daily 00:00 | `responsecache:clear`, then request edge invalidation |
+| Daily 04:00 and 16:00 | `analytics:refresh-popular` directly, no queue worker |
+| Every hour | `newsletter:sync-campaigns` |
+| Every ten minutes | `blog:publish-scheduled-posts` |
+
 ### Recoverable edge invalidation
 
 Configure `LARAVEL_CLOUD_PURGE_TOKEN` and `LARAVEL_CLOUD_ENVIRONMENT_ID`, or the existing Cloudflare zone/token settings. Content changes record pending invalidations in `rust_edge_invalidations`, inside the content transaction where available. Origin response-cache clearing runs after commit. If recording the intent fails, transactional changes roll back; external purge failures are reported and stay pending without undoing saved content.
@@ -68,7 +88,7 @@ The `edge-cache:retry` tick runs only in `serve`, immediately at startup and the
 
 Cloud can silently suppress identical purges within one minute. Each newly dirty target waits 65 seconds; further saves coalesce without postponing that deadline. Each provider has independent persistent state. A successful purge acknowledges only the generation it claimed, so a save during the request remains pending. Requests have a ten-second timeout, a 75-second crash-recovery reservation, and a 65-second cooldown after completion, including errors. Atomic database claims and owner tokens coordinate competing server processes. The table contains no credentials.
 
-Pending work and cooldowns survive restarts, but execution requires a running server. There is no scale-zero wake-up. Origin response-cache storage and cross-replica behavior are unchanged.
+Pending work and cooldowns survive restarts, but execution requires a running server. There is no scale-zero wake-up. Origin response-cache storage is shared through the database as described above.
 
 #### Schema-first rollout
 
@@ -115,7 +135,7 @@ Copy tooling has separate opt-in tests in `tests/cloud_copy.py` and `tests/copy_
 
 Laravel Cloud builds with `sh scripts/cloud-build.sh` and starts with `freek-dev serve`. Templates are embedded and assets are built during deployment. `/up` checks boot health; `/oh-dear-health-check-results` separately checks database, environment and debug configuration and requires the existing health secret.
 
-Deployments must preserve the existing APP_KEY, database identity, health secret and storage configuration. A source-only deployment does not authorize migrations, fixture commands, provider activation or new workers. Scheduler, worker, mail, cache and session choices are explicit environment settings, not consequences of installing the app.
+Deployments must preserve the existing APP_KEY, database identity, health secret and storage configuration. A source-only deployment does not authorize migrations, fixture commands, provider activation or new workers. Scheduler, worker, mail, default cache and session choices are explicit environment settings. Public response caching and popular-post state explicitly require the database store; the two server ticks start with `serve` as described above.
 
 `BLOG_READONLY_COPY=1` is only for the separately guarded isolated preview. It blocks account/submission/moderation mutations, provider work and draft previews, forces log mail and memory sessions, and fails public data requests closed until the copy readiness gate is verified. The copy/import scripts are operator tools, not part of application boot. Their test coverage does not authorize a production export or restore.
 

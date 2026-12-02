@@ -2105,7 +2105,38 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
         })))
         .mount(&server)
         .await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "synthetic-bearer", "expires_in": 3600, "token_type": "Bearer"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1beta/properties/123456:runReport"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "dimensionHeaders": [{"name": "pageTitle"}, {"name": "fullPageUrl"}],
+            "metricHeaders": [{"name": "screenPageViews", "type": "TYPE_INTEGER"}],
+            "rowCount": 0, "rows": []
+        })))
+        .mount(&server)
+        .await;
     let (app, reports) = app(server.uri()).await;
+    app.swap(
+        spatie_analytics::Analytics::from_service_account_json(
+            spatie_analytics::Config::new("123456")
+                .unwrap()
+                .endpoint(&server.uri())
+                .unwrap(),
+            &json!({
+                "type": "service_account", "client_email": "analytics-fixture@example.invalid",
+                "private_key": include_str!("fixtures/analytics-test.pem"),
+                "token_uri": format!("{}/token", server.uri()), "project_id": "synthetic-project"
+            })
+            .to_string(),
+        )
+        .unwrap(),
+    );
     let edge = app
         .scope(async || {
             client::fake()
@@ -2149,14 +2180,14 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
     })
     .await
     .unwrap();
-    for (instant, queued) in [
-        ("2026-01-06T02:59:00Z", 0),
-        ("2026-01-06T03:00:00Z", 1),
-        ("2026-01-06T04:00:00Z", 1),
-        ("2026-07-07T02:00:00Z", 2),
-        ("2026-07-07T03:00:00Z", 2),
-        ("2026-01-06T15:00:00Z", 3),
-        ("2026-07-07T14:00:00Z", 4),
+    for instant in [
+        "2026-01-06T02:59:00Z",
+        "2026-01-06T03:00:00Z",
+        "2026-01-06T04:00:00Z",
+        "2026-07-07T02:00:00Z",
+        "2026-07-07T03:00:00Z",
+        "2026-01-06T15:00:00Z",
+        "2026-07-07T14:00:00Z",
     ] {
         app.travel_to(instant.parse::<laravel::time::Timestamp>().unwrap());
         let result = app.command("schedule:run").await;
@@ -2169,7 +2200,7 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
         app.scope(async || {
             assert_eq!(
                 laravel::db::table("rust_jobs").count().await?,
-                queued,
+                0,
                 "{instant}"
             );
             Ok::<_, laravel::Error>(())
@@ -2220,7 +2251,7 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
             laravel::cache::get::<String>("scheduler-fixture-unrelated").await?,
             Some("keep".into())
         );
-        assert_eq!(laravel::db::table("rust_jobs").count().await?, 4);
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
         let monitor =
             laravel::container::resolve::<spatie_schedule_monitor::ScheduleMonitor>().await?;
         assert_eq!(

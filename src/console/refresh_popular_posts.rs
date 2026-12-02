@@ -1,11 +1,13 @@
 use laravel::console::Console;
 
-use crate::{jobs::edge_cache::PurgeEdgeCache, services::popular::refresh};
+use crate::services::popular::refresh;
 
 #[laravel::console::command("analytics:refresh-popular")]
 pub async fn refresh_command(console: &mut Console) -> laravel::Result<()> {
-    refresh().await?;
-    PurgeEdgeCache.dispatch_sync().await?;
-    console.info("Refreshed popular-post cache and purged the edge");
+    if refresh().await? {
+        console.info("Refreshed popular-post cache and requested edge invalidation");
+    } else {
+        console.info("Popular-post refresh is already in progress");
+    }
     Ok(())
 }

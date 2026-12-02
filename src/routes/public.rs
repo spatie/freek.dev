@@ -14,7 +14,7 @@ pub fn register(routing: &mut Routing, config: &Config) {
     } else {
         "blog"
     };
-    let cache = spatie_responsecache::ResponseCache::new(&config.cache.default, namespace)
+    let cache = spatie_responsecache::ResponseCache::new("database", namespace)
         .profile(response_cache::PublicBlog {
             read_only: config.section::<copy_preview::CopyPreview>().enabled,
         })
