@@ -93,5 +93,5 @@ pub async fn register(
     })
     .await?;
     monitor.login(&auth, &request, &user, false).await?;
-    Ok(Redirect::to("/community"))
+    Ok(super::auth::login_redirect(&user))
 }

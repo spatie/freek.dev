@@ -157,9 +157,5 @@ pub async fn reset(
     })
     .await?;
     monitor.login(&auth, &request, &user, false).await?;
-    Ok(Redirect::to(if user.admin {
-        "/admin"
-    } else {
-        "/community"
-    }))
+    Ok(super::auth::login_redirect(&user))
 }

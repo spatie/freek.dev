@@ -1,5 +1,6 @@
 use laravel::auth::{self, Auth, EmailVerification};
 use laravel::container::Inject;
+use laravel::cookie::Cookie;
 use laravel::hash::Password;
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, Validate, ValidatesRequest};
@@ -39,16 +40,20 @@ pub async fn login(
     let user = monitor
         .attempt(&auth, &request, &form.email, &form.password, form.remember)
         .await?;
-    Ok(Redirect::to(if user.admin {
-        "/admin"
-    } else {
-        "/community"
-    }))
+    Ok(login_redirect(&user))
+}
+
+pub(super) fn login_redirect(user: &User) -> Redirect {
+    let mut redirect = Redirect::to(if user.admin { "/admin" } else { "/community" });
+    if user.admin {
+        redirect = redirect.with_cookie(Cookie::new("admin", "1").forever().http_only(false));
+    }
+    redirect
 }
 
 pub async fn logout(auth: Auth<User>) -> laravel::Result<Redirect> {
     auth.logout().await?;
-    Ok(Redirect::to("/"))
+    Ok(Redirect::to("/").without_cookie("admin"))
 }
 
 #[auth::page(verification_notice)]

@@ -1,5 +1,9 @@
 import './admin.js';
 
+if (document.cookie.split(';').some(cookie => cookie.trim().startsWith('admin='))) {
+  document.querySelectorAll('[data-admin-only]').forEach(element => { element.hidden = false; });
+}
+
 for (const frame of document.querySelectorAll('[data-newsletter-content]')) {
   let observer;
   let mediaQueries = [];

@@ -19,6 +19,7 @@ test('read-only search navigates to an encoded same-origin GET URL', () => {
     let destination;
     runInNewContext(script, {
       document: {
+        cookie: '',
         body: { hasAttribute: () => true, classList: { contains: () => false } },
         querySelector: selector => selector === '[data-search-form]' ? form : null,
         querySelectorAll: () => [],
@@ -35,5 +36,25 @@ test('read-only search navigates to an encoded same-origin GET URL', () => {
     form.dispatchEvent(event);
     assert.equal(event.defaultPrevented, true, 'CSP-blocked form submission must be cancelled');
     assert.equal(destination, `https://preview.example.test${expected}`);
+  }
+});
+
+test('cached public edit links are revealed only by the admin hint cookie', () => {
+  for (const [cookie, hidden] of [
+    ['', true],
+    ['not_admin=1; administrator=1', true],
+    ['theme=dark; admin=encrypted-hint', false],
+  ]) {
+    const links = [{ hidden: true }, { hidden: true }];
+    runInNewContext(script, {
+      document: {
+        cookie,
+        body: { hasAttribute: () => false, classList: { contains: () => false } },
+        querySelector: () => null,
+        querySelectorAll: selector => selector === '[data-admin-only]' ? links : [],
+      },
+      window: { addEventListener() {} },
+    });
+    assert.deepEqual(links.map(link => link.hidden), [hidden, hidden]);
   }
 });

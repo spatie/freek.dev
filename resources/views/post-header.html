@@ -8,6 +8,7 @@
     <a href="{{ post.path }}">{% if post.published_at %}<time datetime="{{ post.published_at }}">{{ post.date }}</time>{% else %}This post has not been published yet{% endif %}</a>
     {% if post.external_url and not archived|default(false) %} – <a href="{{ post.external_url }}" target="_blank" rel="noopener noreferrer">{{ post.external_host }}</a>{% elif post.original %}{% if show_original_context %} by {{ post.author }}{% endif %} – {{ post.reading_time }} minute read{% endif %}
     {% if post.submitted_by %} - submitted by {% if post.submitted_by.twitter_handle %}<a target="_blank" rel="noopener noreferrer" title="https://twitter.com/{{ post.submitted_by.twitter_handle }}" href="https://twitter.com/{{ post.submitted_by.twitter_handle }}">{{ post.submitted_by.name }}</a>{% else %}{{ post.submitted_by.name }}{% endif %}{% endif %}
+    <span data-admin-only hidden> – <a target="_blank" rel="noopener noreferrer" href="/admin/posts/{{ post.id }}/edit">Edit</a></span>
   </p>
   {% if show_tags and post.tags %}
   <div class="flex flex-wrap gap-1.5 mt-2 max-w-lg">{% for tag in post.tags %}<a href="/tags/{{ tag.slug }}" class="bg-gray-50 rounded-md px-2.5 py-1 text-[13px] text-gray-500 hover:bg-gray-100 hover:text-black transition-colors">{{ tag.name }}</a>{% endfor %}</div>

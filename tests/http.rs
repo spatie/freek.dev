@@ -282,6 +282,7 @@ async fn registration_checks_spam_validation_and_opt_in_then_worker_uses_mailcoa
         .assert_guest();
     app.travel(std::time::Duration::from_secs(2));
     fields.push(("newsletter".into(), "true".into()));
+    fields.push(("admin".into(), "true".into()));
     let mut invalid = fields.clone();
     invalid
         .iter_mut()
@@ -301,7 +302,8 @@ async fn registration_checks_spam_validation_and_opt_in_then_worker_uses_mailcoa
     response
         .assert_status(302)
         .assert_header("location", "/community")
-        .assert_authenticated();
+        .assert_authenticated()
+        .assert_cookie_missing("admin");
     app.get("/community/link/create")
         .with_cookies_from(&response)
         .await
@@ -551,6 +553,95 @@ async fn production_edge_cache_headers_match_php_and_exclude_private_requests() 
             .await
             .assert_header("cache-control", "private, no-store");
     }
+}
+
+#[tokio::test]
+async fn admin_edit_hint_is_readable_by_javascript_but_never_authorizes_requests() {
+    let app = configured_app(|config| {
+        config.app.env = "production".parse().unwrap();
+        config.app.url = "https://freek.dev".into();
+    })
+    .await;
+    app.scope(async || {
+        app::models::User::query()
+            .filter(app::models::User::id.eq(1))
+            .update()
+            .admin(true)
+            .await
+    })
+    .await
+    .unwrap();
+    let login = app
+        .post("/login")
+        .form(serde_json::json!({"email":"reader@example.test", "password":"fixture-password"}))
+        .await;
+    login
+        .assert_authenticated()
+        .assert_cookie("admin", "1")
+        .assert_header("cache-control", "private, no-store");
+    let cookie = login
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .find_map(|header| {
+            header
+                .to_str()
+                .ok()
+                .filter(|value| value.starts_with("admin="))
+        })
+        .unwrap();
+    assert!(!cookie.contains("HttpOnly"));
+    assert!(cookie.contains("Secure"));
+    assert!(cookie.contains("Max-Age="));
+    let article = app.get("/1-article-1").await;
+    article
+        .assert_ok()
+        .assert_see("/admin/posts/1/edit")
+        .assert_dont_see("Fixture Reader")
+        .assert_dont_see("name=\"_token\"");
+    let document = scraper::Html::parse_document(&article.text());
+    assert_eq!(
+        document
+            .select(
+                &scraper::Selector::parse(
+                    "[data-admin-only][hidden] a[href='/admin/posts/1/edit']"
+                )
+                .unwrap()
+            )
+            .count(),
+        1,
+        "the cached edit shortcut must start hidden"
+    );
+    app.get("/1-article-1?authenticated-first=1")
+        .with_cookies_from(&login)
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "private, no-store")
+        .assert_dont_see("Fixture Reader")
+        .assert_dont_see_html("name=\"_token\"");
+    app.get("/1-article-1?authenticated-first=1")
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "max-age=60, public, s-maxage=86400")
+        .assert_dont_see("Fixture Reader")
+        .assert_dont_see_html("name=\"_token\"");
+    app.get("/admin/posts")
+        .header("cookie", "admin=forged")
+        .await
+        .assert_status(302)
+        .assert_header("location", "/login");
+    app.get("/admin/posts")
+        .with_cookies_from(&login)
+        .await
+        .assert_status(403)
+        .assert_authenticated()
+        .assert_header("cache-control", "private, no-store");
+    app.post("/logout")
+        .with_cookies_from(&login)
+        .await
+        .assert_guest()
+        .assert_cookie_expired("admin")
+        .assert_header("cache-control", "private, no-store");
 }
 
 #[tokio::test]
@@ -1881,6 +1972,7 @@ async fn imported_php_bcrypt_login_persists_a_session_and_records_monitoring() {
     response
         .assert_status(302)
         .assert_header("location", "/community")
+        .assert_cookie_missing("admin")
         .assert_authenticated();
     app.get("/login")
         .with_cookies_from(&response)
@@ -1932,6 +2024,15 @@ async fn imported_php_bcrypt_login_persists_a_session_and_records_monitoring() {
 async fn password_reset_uses_single_use_database_tokens_and_invalidates_old_sessions() {
     use laravel::db::{self, col, values};
     let app = app().await;
+    app.scope(async || {
+        app::models::User::query()
+            .filter(app::models::User::id.eq(1))
+            .update()
+            .admin(true)
+            .await
+    })
+    .await
+    .unwrap();
     let mail = app.scope(async || laravel::mail::fake()).await;
     app.get("/password/reset")
         .await
@@ -2020,7 +2121,9 @@ async fn password_reset_uses_single_use_database_tokens_and_invalidates_old_sess
         .form(&reset)
         .await
         .assert_status(302)
-        .assert_authenticated();
+        .assert_authenticated()
+        .assert_header("location", "/admin")
+        .assert_cookie("admin", "1");
     app.scope(async || {
         let monitor =
             laravel::container::resolve::<spatie_suspicious_login::SuspiciousLogin>().await?;
