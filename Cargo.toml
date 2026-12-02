@@ -12,7 +12,8 @@ name = "app"
 fixtures = []
 
 [dependencies]
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["minijinja", "database-mysql", "database-sqlite"] }
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["minijinja", "database-mysql", "database-sqlite", "s3"] }
+percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

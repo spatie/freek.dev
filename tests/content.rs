@@ -12,8 +12,60 @@ fn tracked(path: &str) -> String {
     format!("https://{}{path}", concat!("oh", "dear", ".app"))
 }
 
-#[test]
-fn tags_urls_on_the_tracked_domain_and_its_subdomains() {
+fn content_app() -> Application {
+    app::testing::configure().unwrap().create()
+}
+
+#[tokio::test]
+async fn configured_utm_domains_apply_to_all_channels_and_can_be_disabled() {
+    for domains in [" SPATIE.BE, example.test, ,", ","] {
+        let app = app::testing::configure()
+            .unwrap()
+            .replace_env(laravel::config::Env::default())
+            .with_env("UTM_TRACKED_DOMAINS", domains)
+            .create();
+        app.scope(async || {
+            for host in [
+                "spatie.be",
+                "www.spatie.be",
+                "example.test",
+                "docs.example.test",
+                "notspatie.be",
+                "spatie.be.evil.test",
+                concat!("oh", "dear", ".app"),
+            ] {
+                let url = format!("https://{host}/docs?a=1#intro");
+                let expected = domains != ","
+                    && matches!(
+                        host,
+                        "spatie.be" | "www.spatie.be" | "example.test" | "docs.example.test"
+                    );
+                let tagged = content::tagged_url(&url, CAMPAIGN);
+                assert_eq!(tagged.contains("utm_source=freek.dev"), expected, "{host}");
+                assert!(tagged.ends_with("#intro"));
+                assert_eq!(content::tagged_url(&tagged, CAMPAIGN), tagged);
+                assert_eq!(
+                    content::social_url(&url, "mastodon", CAMPAIGN).contains("utm_source=mastodon"),
+                    expected,
+                );
+                assert_eq!(
+                    content::newsletter_markdown(&format!("[Docs]({url})"), 12)
+                        .contains("utm_source=newsletter"),
+                    expected,
+                );
+                assert_eq!(
+                    content::advertisement_html(&format!("<a href='{url}'>Docs</a>"), 12)
+                        .contains("utm_medium=banner"),
+                    expected,
+                );
+            }
+        })
+        .await;
+    }
+}
+
+#[laravel::test(app = content_app)]
+async fn tags_urls_on_the_tracked_domain_and_its_subdomains(_app: Application) {
     for url in [tracked("/pricing"), tracked("").replace("://", "://www.")] {
         assert_eq!(
             content::tagged_url(&url, CAMPAIGN),
@@ -22,8 +74,8 @@ fn tags_urls_on_the_tracked_domain_and_its_subdomains() {
     }
 }
 
-#[test]
-fn appends_parameters_after_existing_query_and_before_fragment() {
+#[laravel::test(app = content_app)]
+async fn appends_parameters_after_existing_query_and_before_fragment(_app: Application) {
     for (path, expected) in [
         ("/docs?page=2", format!("/docs?page=2&{QUERY}")),
         ("/docs#installation", format!("/docs?{QUERY}#installation")),
@@ -39,16 +91,16 @@ fn appends_parameters_after_existing_query_and_before_fragment() {
     }
 }
 
-#[test]
-fn does_not_retag_urls_with_an_existing_source() {
+#[laravel::test(app = content_app)]
+async fn does_not_retag_urls_with_an_existing_source(_app: Application) {
     let url = tracked("?utm_source=somewhere-else");
     assert_eq!(content::tagged_url(&url, CAMPAIGN), url);
     let tagged = content::tagged_url(&tracked(""), CAMPAIGN);
     assert_eq!(content::tagged_url(&tagged, "another-campaign"), tagged);
 }
 
-#[test]
-fn leaves_untracked_relative_anchor_mail_and_empty_urls_unchanged() {
+#[laravel::test(app = content_app)]
+async fn leaves_untracked_relative_anchor_mail_and_empty_urls_unchanged(_app: Application) {
     for url in [
         "https://spatie.be/products".to_owned(),
         tracked("").replace("://", "://not"),
@@ -62,8 +114,8 @@ fn leaves_untracked_relative_anchor_mail_and_empty_urls_unchanged() {
     }
 }
 
-#[test]
-fn tags_html_links_with_either_quote_style_without_changing_other_links() {
+#[laravel::test(app = content_app)]
+async fn tags_html_links_with_either_quote_style_without_changing_other_links(_app: Application) {
     for quote in ['\'', '"'] {
         let url = tracked("");
         let html = format!(
@@ -77,8 +129,8 @@ fn tags_html_links_with_either_quote_style_without_changing_other_links() {
     }
 }
 
-#[test]
-fn decodes_html_query_entities_before_tagging_without_double_escaping() {
+#[laravel::test(app = content_app)]
+async fn decodes_html_query_entities_before_tagging_without_double_escaping(_app: Application) {
     let html = format!("<a href=\"{}\">Monitor</a>", tracked("/docs?a=1&amp;b=2"));
     let expected = format!(
         "<a href=\"{}&amp;{}\">Monitor</a>",
@@ -88,8 +140,8 @@ fn decodes_html_query_entities_before_tagging_without_double_escaping() {
     assert_eq!(content::tagged_html_for_campaign(&html, CAMPAIGN), expected);
 }
 
-#[test]
-fn leaves_already_tagged_html_links_unchanged() {
+#[laravel::test(app = content_app)]
+async fn leaves_already_tagged_html_links_unchanged(_app: Application) {
     let html = format!(
         "<a href='{}'>Monitor</a>",
         tracked("?utm_source=elsewhere&amp;x=1")
@@ -97,8 +149,10 @@ fn leaves_already_tagged_html_links_unchanged() {
     assert_eq!(content::tagged_html_for_campaign(&html, CAMPAIGN), html);
 }
 
-#[test]
-fn tags_newsletter_markdown_links_and_preserves_titles_and_untracked_links() {
+#[laravel::test(app = content_app)]
+async fn tags_newsletter_markdown_links_and_preserves_titles_and_untracked_links(
+    _app: Application,
+) {
     for title in ["", " \"Uptime monitoring\""] {
         let url = tracked("");
         let markdown = format!("[Monitor]({url}{title}) and [Spatie](https://spatie.be)");
@@ -111,8 +165,8 @@ fn tags_newsletter_markdown_links_and_preserves_titles_and_untracked_links() {
     }
 }
 
-#[test]
-fn social_urls_use_the_network_source_and_social_medium() {
+#[laravel::test(app = content_app)]
+async fn social_urls_use_the_network_source_and_social_medium(_app: Application) {
     let url = tracked("/blog/some-article");
     for network in ["twitter", "mastodon"] {
         assert_eq!(
@@ -122,8 +176,8 @@ fn social_urls_use_the_network_source_and_social_medium() {
     }
 }
 
-#[test]
-fn social_urls_pointing_to_the_blog_are_not_tagged() {
+#[laravel::test(app = content_app)]
+async fn social_urls_pointing_to_the_blog_are_not_tagged(_app: Application) {
     let url = "https://freek.dev/1-my-post";
     for network in ["twitter", "mastodon"] {
         assert_eq!(content::social_url(url, network, CAMPAIGN), url);

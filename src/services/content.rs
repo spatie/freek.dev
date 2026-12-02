@@ -99,7 +99,12 @@ fn tagged_url_with(value: &str, source: &str, medium: &str, campaign: &str) -> S
         return value.to_owned();
     };
     let host = url.host_str().unwrap_or_default();
-    if !(host == "ohdear.app" || host.ends_with(".ohdear.app"))
+    let config = laravel::config();
+    if !config
+        .section::<crate::config::services::UtmConfig>()
+        .tracked_domains
+        .iter()
+        .any(|domain| host == domain || host.ends_with(&format!(".{domain}")))
         || url.query_pairs().any(|(key, _)| key == "utm_source")
     {
         return value.to_owned();

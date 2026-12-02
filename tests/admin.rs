@@ -632,7 +632,7 @@ async fn editor_uploads_store_allowed_content_and_reject_disguised_scripts() {
     let app = app().await;
     let user = admin(&app).await;
     let disk = app
-        .scope(async || laravel::storage::fake("public"))
+        .scope(async || laravel::storage::fake("admin-uploads"))
         .await
         .unwrap();
     let png = base64::engine::general_purpose::STANDARD
@@ -646,7 +646,7 @@ async fn editor_uploads_store_allowed_content_and_reject_disguised_scripts() {
         .await;
     response.assert_ok().assert_json_path("image", true);
     let url = response.json()["url"].as_str().unwrap().to_owned();
-    let path = url.strip_prefix("http://localhost/storage/").unwrap();
+    let path = url.strip_prefix("http://localhost/admin-uploads/").unwrap();
     app.scope(async || disk.assert_contents(path, png).await)
         .await;
     app.post("/admin/attachments")
@@ -658,6 +658,58 @@ async fn editor_uploads_store_allowed_content_and_reject_disguised_scripts() {
         )
         .await
         .assert_status(422);
+}
+
+#[tokio::test]
+async fn editor_uploads_use_the_attached_assets_bucket_not_the_default_or_og_disk() {
+    use base64::Engine;
+    use laravel::http::client::Attachment;
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{body_bytes, headers, method, path_regex},
+    };
+
+    let bucket = MockServer::start().await;
+    let png = base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==")
+        .unwrap();
+    Mock::given(method("PUT"))
+        .and(path_regex(r"^/assets/admin-uploads/[a-zA-Z0-9]{40}\.png$"))
+        .and(headers(
+            "cache-control",
+            vec!["public", "max-age=31536000", "immutable"],
+        ))
+        .and(body_bytes(png.clone()))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&bucket)
+        .await;
+    let disks = json!([
+        {"disk":"object-storage", "bucket":"assets", "endpoint":bucket.uri(),
+         "access_key_id":"assets-key", "access_key_secret":"assets-secret"},
+        {"disk":"og-images", "bucket":"unchanged-og", "endpoint":bucket.uri(),
+         "access_key_id":"og-key", "access_key_secret":"og-secret", "is_default":true}
+    ])
+    .to_string();
+    let app = configured_app(|builder| {
+        builder
+            .with_env("LARAVEL_CLOUD_DISK_CONFIG", disks)
+            .with_env("ASSETS_ON_OBJECT_STORAGE", "true")
+            .with_env("OBJECT_STORAGE_URL", "https://cdn.test")
+    })
+    .await;
+    let response = app
+        .post("/admin/attachments")
+        .acting_as(&admin(&app).await)
+        .attach("file", Attachment::from_data(png, "fixture.png"))
+        .await;
+    response.assert_ok().assert_json_path("image", true);
+    assert!(
+        response.json()["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://cdn.test/admin-uploads/")
+    );
 }
 
 #[tokio::test]

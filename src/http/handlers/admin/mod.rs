@@ -757,14 +757,22 @@ struct Attachment {
 pub async fn upload(request: Request) -> laravel::Result<Json<Value>> {
     crate::preview::copy_preview::require_writable()?;
     let attachment = request.validate::<Attachment>().await?;
-    let config = laravel::config();
-    let disk = if config.filesystems.default == "local" {
-        "public"
-    } else {
-        &config.filesystems.default
-    };
-    let path = attachment.file.store("uploads").disk(disk).await?;
-    let url = laravel::storage::disk(disk)?.url(&path).await?;
+    let disk = crate::services::assets::disk("admin-uploads")?;
+    let path = format!(
+        "{}.{}",
+        laravel::str::random(40),
+        attachment.file.extension().unwrap_or("bin")
+    );
+    disk.put(
+        &path,
+        attachment.file.bytes().await?.into(),
+        attachment
+            .file
+            .content_type()
+            .unwrap_or("application/octet-stream"),
+    )
+    .await?;
+    let url = disk.url(&path).await?;
     Ok(Json(
         json!({"url":url,"image":attachment.file.content_type().is_some_and(|mime| mime.starts_with("image/"))}),
     ))
