@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use laravel::config::database::ConnectionConfig;
 use laravel::http::client;
 use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
 use serde_json::json;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
@@ -253,7 +254,13 @@ async fn post_saved_renders_series_siblings_and_rollback_discards_side_effects()
             1,
             "series links must render as HTML, not a Markdown code block"
         );
-        edge.assert_sent_count(2);
+        edge.assert_nothing_sent();
+        assert_eq!(
+            db::table("rust_edge_invalidations")
+                .sum::<i64>("generation")
+                .await?,
+            Some(2)
+        );
         assert_eq!(db::table("rust_jobs").count().await?, 0);
         let result = db::transaction(async |_| {
             post_saved(1).await?;
@@ -261,7 +268,13 @@ async fn post_saved_renders_series_siblings_and_rollback_discards_side_effects()
         })
         .await;
         assert!(result.is_err());
-        edge.assert_sent_count(2);
+        edge.assert_nothing_sent();
+        assert_eq!(
+            db::table("rust_edge_invalidations")
+                .sum::<i64>("generation")
+                .await?,
+            Some(2)
+        );
         assert_eq!(db::table("rust_jobs").count().await?, 0);
         Ok::<_, laravel::Error>(())
     })
@@ -1259,6 +1272,9 @@ async fn newsletter_sync_follows_pages_skips_drafts_and_repeats_and_workers_purg
     app.command("queue:work database --stop-when-empty --max-time=10")
         .await
         .assert_successful();
+    edge.assert_nothing_sent();
+    app.travel(65.seconds());
+    app.tick("edge-cache:retry").await.unwrap();
     {
         let reports = reports.lock().unwrap();
         assert_eq!(
@@ -1275,7 +1291,7 @@ async fn newsletter_sync_follows_pages_skips_drafts_and_repeats_and_workers_purg
             "{reports:?}"
         );
     }
-    edge.assert_sent_count(3);
+    edge.assert_sent_count(2);
     edge.assert_sent(|request| {
         request.url().contains("/purge-edge-cache")
             && request.has_header("authorization", "Bearer fixture-cloud-token")
@@ -1379,6 +1395,9 @@ async fn newsletter_partial_upstream_failure_preserves_imports_and_invalidates_p
         .assert_ok()
         .assert_see("Changed title")
         .assert_dont_see("Cached title");
+    edge.assert_nothing_sent();
+    app.travel(65.seconds());
+    app.tick("edge-cache:retry").await.unwrap();
     edge.assert_sent_count(2);
     app.scope(async || {
         assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
@@ -2235,6 +2254,9 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
     })
     .await
     .unwrap();
+    edge.assert_nothing_sent();
+    app.travel(65.seconds());
+    app.tick("edge-cache:retry").await.unwrap();
     edge.assert_sent_count(2);
     assert!(reports.lock().unwrap().is_empty());
 }

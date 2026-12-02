@@ -160,7 +160,7 @@ async fn tool(app: &Application, name: &str, arguments: Value) -> Value {
 }
 
 #[tokio::test]
-async fn post_writes_purge_the_edge_before_returning_without_queue_storage() {
+async fn post_writes_record_and_coalesce_edge_purges_without_queue_storage() {
     use laravel::http::client;
     let app = app_with_database("sqlite::memory:", |config| {
         config.set(app::config::services::EdgeCacheConfig {
@@ -188,20 +188,19 @@ async fn post_writes_purge_the_edge_before_returning_without_queue_storage() {
     )
     .await;
     let id = created["post"]["id"].as_i64().unwrap();
-    http.assert_sent_count(1);
-    for (index, input) in [
+    http.assert_nothing_sent();
+    for input in [
         json!({"id":id,"title":"Edited fixture"}),
         json!({"id":id,"published":true}),
         json!({"id":id,"published":false}),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    ] {
         tool(&app, "update-post", input).await;
-        http.assert_sent_count(index + 2);
+        http.assert_nothing_sent();
     }
     tool(&app, "delete-post", json!({"id":id,"confirm":true})).await;
-    http.assert_sent_count(5);
+    app.travel(65.seconds());
+    app.tick("edge-cache:retry").await.unwrap();
+    http.assert_sent_count(1);
     http.assert_sent(|request| {
         request.method() == "POST"
             && request.has_header("authorization", "Bearer fixture-purge-token")

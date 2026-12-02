@@ -510,6 +510,7 @@ class NativeFixtureReopenTests(unittest.TestCase):
                 "response_cache": "INSERT INTO response_cache VALUES ('php-response','stale',1)",
                 "rust_cache": "INSERT INTO rust_cache VALUES ('native-rate-limit-counter','7',NOW()+INTERVAL 1 DAY)",
                 "rust_cache_locks": "INSERT INTO rust_cache_locks VALUES ('native-lock','unknown-owner',NOW()+INTERVAL 1 DAY)",
+                "rust_edge_invalidations": "INSERT INTO rust_edge_invalidations VALUES ('https://example.invalid/purge',2,1,9999999999,'unknown-owner')",
                 "sessions": "INSERT INTO sessions (id,payload,last_activity) VALUES ('php-session','opaque',1)",
                 "rust_sessions": "INSERT INTO rust_sessions (id,payload,last_activity) VALUES ('native-session','opaque',NOW())",
                 "failed_jobs": "INSERT INTO failed_jobs (uuid,connection,queue,payload,exception) VALUES ('php-failed','database','default','opaque','failed')",

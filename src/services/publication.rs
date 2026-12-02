@@ -4,7 +4,7 @@ use laravel::{
     time::ToSpan,
 };
 
-use crate::{jobs::edge_cache::PurgeEdgeCache, models::Post, services::content};
+use crate::{jobs::edge_cache, models::Post, services::content};
 
 /// Application saves call this after persisting attributes and tags. Imports deliberately do not.
 pub async fn post_saved(id: i64) -> laravel::Result<()> {
@@ -24,11 +24,11 @@ pub async fn post_saved(id: i64) -> laravel::Result<()> {
                 }
             }
         }
+        invalidate().await?;
         if post.published {
             publish_record(id).await?;
         } else {
             db::after_commit(async move || {
-                invalidate().await?;
                 if crate::services::post_images::enabled() {
                     crate::jobs::post_images::GeneratePostImage { id }
                         .dispatch()
@@ -68,7 +68,6 @@ async fn publish_record(id: i64) -> laravel::Result<()> {
         })
         .await?;
     db::after_commit(async move || {
-        invalidate().await?;
         if crate::services::post_images::enabled() {
             crate::jobs::post_images::GeneratePostImage { id }
                 .dispatch()
@@ -104,12 +103,14 @@ async fn publish_record(id: i64) -> laravel::Result<()> {
 }
 
 pub(crate) async fn invalidate() -> laravel::Result<()> {
-    let local = spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
-        .clear()
-        .await;
-    // Like PHP, purge everything; run after commit without depending on a queue worker.
-    PurgeEdgeCache.dispatch_sync().await?;
-    local
+    edge_cache::request().await?;
+    db::after_commit(async || {
+        spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
+            .clear()
+            .await?;
+        Ok(())
+    })
+    .await
 }
 
 async fn render_post(post: &Post) -> laravel::Result<()> {

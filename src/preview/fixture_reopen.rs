@@ -8,16 +8,17 @@ pub(crate) const APP_URL: &str =
     "https://freek-dev-rust-private-blog-checkpoint-rw3phi.laravel.cloud";
 pub(crate) const DATABASE: &str = "freek_migration_test_cloud";
 const CLUSTER: &str = "db-a35a0020-6b68-4cf9-8516-c3ce3350cc03";
-pub(crate) const TABLES: &str = "ads cache cache_locks failed_jobs job_batches links login_attempts media migrations monitored_feeds monitored_scheduled_task_log_items monitored_scheduled_tasks newsletter_campaigns newsletter_testimonials password_reset_tokens password_resets personal_access_tokens posts redirects response_cache seen_feed_items sessions site_search_configs site_search_documents taggables tags talks users videos webhook_calls rust_cache rust_cache_locks rust_jobs rust_failed_jobs rust_job_batches rust_job_batch_jobs rust_sessions rust_monitored_scheduled_tasks rust_monitored_scheduled_task_log_items suspicious_login_attempts site_search_pages site_search_terms site_search_metadata site_search_fulltext rust_copy_preview_state rust_copy_transfers";
+pub(crate) const TABLES: &str = "ads cache cache_locks failed_jobs job_batches links login_attempts media migrations monitored_feeds monitored_scheduled_task_log_items monitored_scheduled_tasks newsletter_campaigns newsletter_testimonials password_reset_tokens password_resets personal_access_tokens posts redirects response_cache seen_feed_items sessions site_search_configs site_search_documents taggables tags talks users videos webhook_calls rust_cache rust_cache_locks rust_edge_invalidations rust_jobs rust_failed_jobs rust_job_batches rust_job_batch_jobs rust_sessions rust_monitored_scheduled_tasks rust_monitored_scheduled_task_log_items suspicious_login_attempts site_search_pages site_search_terms site_search_metadata site_search_fulltext rust_copy_preview_state rust_copy_transfers";
 // Source DDL owns the PHP tables; native migrations 000000/000001/000003 own their
 // Rust counterparts. Both rate limiters keep counters in their cache store, not login history.
 // Durable accounts, API tokens, security history, schedule definitions and content are not runtime.
-pub(crate) const RUNTIME_TABLES: [&str; 15] = [
+pub(crate) const RUNTIME_TABLES: [&str; 16] = [
     "cache",
     "cache_locks",
     "response_cache",
     "rust_cache",
     "rust_cache_locks",
+    "rust_edge_invalidations",
     "sessions",
     "rust_sessions",
     "failed_jobs",
@@ -29,7 +30,7 @@ pub(crate) const RUNTIME_TABLES: [&str; 15] = [
     "password_resets",
     "password_reset_tokens",
 ];
-const MIGRATIONS: [&str; 9] = [
+const MIGRATIONS: [&str; 10] = [
     "2026_11_30_000000_create_rust_sessions",
     "2026_11_30_000001_create_rust_queues",
     "2026_11_30_000002_create_native_package_storage",
@@ -39,6 +40,7 @@ const MIGRATIONS: [&str; 9] = [
     "2026_12_01_000006_upgrade_native_login_history",
     "2026_12_01_000007_create_copy_preview_state",
     "2026_12_01_000008_upgrade_native_search",
+    "2026_12_02_000009_create_edge_invalidations",
 ];
 
 #[derive(Debug)]

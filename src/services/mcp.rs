@@ -35,8 +35,7 @@ pub async fn call(name: &str, input: &Value, schema: &Value) -> laravel::Result<
                     let id = post(integer(input, "id")).await?.id;
                     Taggable::new("App\\Models\\Post", id).detach_all().await?;
                     db::table("posts").filter(col("id").eq(id)).delete().await?;
-                    db::after_commit(async || crate::services::publication::invalidate().await)
-                        .await?;
+                    crate::services::publication::invalidate().await?;
                     Ok(json!({"deleted_post_id":id}))
                 }
                 "save-monitored-feed" => save_feed(input).await,
