@@ -1,5 +1,44 @@
 import './admin.js';
 
+const testimonialForm = document.querySelector('[data-testimonial-form]');
+if (testimonialForm) {
+  testimonialForm.addEventListener('submit', event => {
+    if (testimonialForm.getAttribute('aria-busy') === 'true') {
+      event.preventDefault();
+      return;
+    }
+    testimonialForm.setAttribute('aria-busy', 'true');
+    const button = testimonialForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+    button.textContent = 'Submitting…';
+  });
+  window.addEventListener('pageshow', () => {
+    testimonialForm.removeAttribute('aria-busy');
+    const button = testimonialForm.querySelector('button[type="submit"]');
+    button.disabled = false;
+    button.textContent = 'Submit recommendation';
+  });
+}
+
+const testimonialAvatar = document.querySelector('[data-testimonial-avatar]');
+if (testimonialAvatar) {
+  const preview = document.querySelector('[data-avatar-preview]');
+  const name = document.querySelector('[data-avatar-name]');
+  let objectUrl;
+  testimonialAvatar.addEventListener('change', () => {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    const file = testimonialAvatar.files[0];
+    name.textContent = file ? file.name : 'Choose a photo…';
+    preview.hidden = !file || !file.type.startsWith('image/');
+    if (!preview.hidden) {
+      objectUrl = URL.createObjectURL(file);
+      preview.src = objectUrl;
+    } else {
+      preview.removeAttribute('src');
+    }
+  });
+}
+
 if (document.cookie.split(';').some(cookie => cookie.trim().startsWith('admin='))) {
   document.querySelectorAll('[data-admin-only]').forEach(element => { element.hidden = false; });
 }

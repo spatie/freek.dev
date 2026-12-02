@@ -22,7 +22,6 @@ pub async fn status(request: Request) -> laravel::Result<View> {
         "/newsletter/already-subscribed" => "blog::newsletter-already-subscribed",
         "/newsletter/dislike" => "blog::newsletter-dislike",
         "/newsletter/like" => "blog::newsletter-like",
-        "/newsletter/recommend" => "blog::newsletter-recommend",
         "/newsletter/recommend/thanks" => "blog::newsletter-testimonial-thanks",
         _ => return Err(laravel::abort(404)),
     };

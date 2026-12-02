@@ -11,4 +11,5 @@ pub mod post_images;
 pub mod posts;
 pub mod registration;
 pub mod search;
+pub mod testimonials;
 pub mod topics;

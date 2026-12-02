@@ -967,6 +967,41 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
             .assert_status(302);
         app.get(edit).acting_as(&admin).await.assert_status(404);
     }
+    {
+        use app::models::NewsletterTestimonial;
+        let mail = app.scope(async || laravel::mail::fake()).await;
+        for _ in 0..15 {
+            app.post("/newsletter/recommend")
+                .form(serde_json::json!({"text":"MySQL testimonial","author_name":"MySQL reader"}))
+                .await
+                .assert_redirect_to("/newsletter/recommend/thanks");
+        }
+        app.post("/newsletter/recommend")
+            .json(serde_json::json!({"text":"Blocked","author_name":"MySQL reader"}))
+            .await
+            .assert_status(422)
+            .assert_see("You have submitted too many recommendations");
+        let messages = mail.sent::<laravel::mail::Message>();
+        assert_eq!(messages.len(), 15);
+        assert!(mail.queued::<laravel::mail::Message>().is_empty());
+        let document = scraper::Html::parse_document(messages[0].html().unwrap());
+        let selector = scraper::Selector::parse("a").unwrap();
+        for action in ["approve", "reject"] {
+            let signed = document
+                .select(&selector)
+                .filter_map(|link| link.value().attr("href"))
+                .find(|url| url.contains(&format!("/{action}?")))
+                .unwrap();
+            app.get(signed).await.assert_ok();
+        }
+        app.scope(async || {
+            assert_eq!(NewsletterTestimonial::query().count().await?, 14);
+            NewsletterTestimonial::query().delete().await?;
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+    }
     app.travel_to(
         "2026-12-01T13:00:00Z"
             .parse::<laravel::time::Timestamp>()

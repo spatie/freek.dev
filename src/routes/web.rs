@@ -1,12 +1,20 @@
 use laravel::routing::Router;
 
 use crate::http::{
-    handlers::{admin, auth, community, passwords, registration},
+    handlers::{admin, auth, community, passwords, registration, testimonials},
     middleware::{post_image_metadata::PostImageMetadata, registration::protect},
 };
 
 pub fn routes(route: &mut Router) {
     admin::routes(route);
+    route.get("/newsletter/recommend", testimonials::create);
+    route.post("/newsletter/recommend", testimonials::store);
+    route
+        .get("/testimonials/{testimonial}/approve", testimonials::update)
+        .middleware(laravel::http::middleware::ValidateSignature);
+    route
+        .get("/testimonials/{testimonial}/reject", testimonials::destroy)
+        .middleware(laravel::http::middleware::ValidateSignature);
     route
         .get("/community", community::index)
         .middleware(PostImageMetadata);

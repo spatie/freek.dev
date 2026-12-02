@@ -63,3 +63,37 @@ test('cached public edit links are revealed only by the admin hint cookie', () =
     assert.deepEqual(links.map(link => link.hidden), [hidden, hidden]);
   }
 });
+
+test('recommendations prevent duplicate submits and restore the button on back navigation', () => {
+  const form = new EventTarget();
+  const attributes = new Map();
+  const button = { disabled: false, textContent: 'Submit recommendation' };
+  form.getAttribute = name => attributes.get(name);
+  form.setAttribute = (name, value) => attributes.set(name, value);
+  form.removeAttribute = name => attributes.delete(name);
+  form.querySelector = () => button;
+  const window = new EventTarget();
+  runInNewContext(script, {
+    document: {
+      cookie: '',
+      body: { hasAttribute: () => false, classList: { contains: () => false } },
+      querySelector: selector => selector === '[data-testimonial-form]' ? form : null,
+      querySelectorAll: () => [],
+    },
+    window,
+  });
+  const first = new Event('submit', { cancelable: true });
+  form.dispatchEvent(first);
+  assert.equal(first.defaultPrevented, false);
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, 'Submitting…');
+  const duplicate = new Event('submit', { cancelable: true });
+  form.dispatchEvent(duplicate);
+  assert.equal(duplicate.defaultPrevented, true);
+  window.dispatchEvent(new Event('pageshow'));
+  assert.equal(button.disabled, false);
+  assert.equal(button.textContent, 'Submit recommendation');
+  const retry = new Event('submit', { cancelable: true });
+  form.dispatchEvent(retry);
+  assert.equal(retry.defaultPrevented, false);
+});

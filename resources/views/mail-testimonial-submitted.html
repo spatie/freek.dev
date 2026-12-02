@@ -1,0 +1,9 @@
+<p>Hi,</p>
+<p>A new newsletter testimonial was submitted.</p>
+<p><strong>“{{ testimonial.text }}”</strong></p>
+<p>— {{ testimonial.author_name }}{% if testimonial.author_title %}, {{ testimonial.author_title }}{% endif %}</p>
+{% if testimonial.author_url %}<p>Link: <a href="{{ testimonial.author_url }}">{{ testimonial.author_url }}</a></p>{% endif %}
+{% if testimonial.avatar_url %}<p><img src="{{ testimonial.avatar_url }}" alt="Submitted photo" width="64" height="64"></p>{% endif %}
+<p><a href="{{ approve }}">Approve</a></p>
+<p><a href="{{ reject }}">Reject</a></p>
+<p>Kr,<br>Your blog</p>
