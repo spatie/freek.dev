@@ -37,6 +37,11 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
                 .name("edge-cache:retry")
                 .when(|host| host.is_server())
                 .immediately();
+            ticks
+                .every(1.minute(), popular::refresh_if_due)
+                .name("popular-posts:refresh")
+                .when(|host| host.is_server())
+                .immediately();
         })
         .with_providers(move |providers| {
             providers.add(flareapp::laravel::provider(

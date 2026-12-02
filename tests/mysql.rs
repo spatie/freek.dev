@@ -228,14 +228,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .await
         .assert_ok()
         .assert_dont_see("Popular articles");
-    app.scope(async || {
-        app::jobs::fetch_popular_posts::FetchPopularPosts
-            .dispatch()
-            .await
-    })
-    .await
-    .unwrap();
-    app.command("queue:work database --stop-when-empty --max-time=10")
+    app.command("analytics:refresh-popular")
         .await
         .assert_successful();
     web.get("/")
