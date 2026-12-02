@@ -67,10 +67,9 @@ impl Middleware for CacheForCloudflare {
             });
         if eligible && response.status().is_success() && !no_store {
             response.headers_mut().remove("set-cookie");
-            response.headers_mut().insert(
-                "cache-control",
-                "max-age=60, public, s-maxage=86400".parse()?,
-            );
+            response
+                .headers_mut()
+                .insert("cache-control", "max-age=60, public, s-maxage=300".parse()?);
         } else if !no_store
             && (excluded || session || preview || !eligible && config.app.env.is_production())
         {

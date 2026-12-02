@@ -462,7 +462,7 @@ async fn listings_read_database_and_hide_drafts_and_archived_posts() {
 }
 
 #[tokio::test]
-async fn production_edge_cache_headers_match_php_and_exclude_private_requests() {
+async fn production_edge_cache_is_bounded_to_five_minutes_and_excludes_private_requests() {
     let app = configured_app(|config| {
         config.app.env = "production".parse().unwrap();
     })
@@ -480,7 +480,7 @@ async fn production_edge_cache_headers_match_php_and_exclude_private_requests() 
         app.get(path)
             .await
             .assert_ok()
-            .assert_header("cache-control", "max-age=60, public, s-maxage=86400")
+            .assert_header("cache-control", "max-age=60, public, s-maxage=300")
             .assert_header_missing("set-cookie");
     }
     for path in [
@@ -622,7 +622,7 @@ async fn admin_edit_hint_is_readable_by_javascript_but_never_authorizes_requests
     app.get("/1-article-1?authenticated-first=1")
         .await
         .assert_ok()
-        .assert_header("cache-control", "max-age=60, public, s-maxage=86400")
+        .assert_header("cache-control", "max-age=60, public, s-maxage=300")
         .assert_dont_see("Fixture Reader")
         .assert_dont_see_html("name=\"_token\"");
     app.get("/admin/posts")
