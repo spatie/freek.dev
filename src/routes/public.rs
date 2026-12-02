@@ -90,7 +90,6 @@ pub fn register(routing: &mut Routing, config: &Config) {
             "/newsletter/already-subscribed",
             "/newsletter/dislike",
             "/newsletter/like",
-            "/newsletter/recommend",
             "/newsletter/recommend/thanks",
         ] {
             route

@@ -2957,3 +2957,380 @@ async fn legacy_assets_redirect_images_but_serve_fonts_same_origin() {
         .await
         .assert_status(405);
 }
+
+#[tokio::test]
+async fn testimonials_submit_pending_and_send_signed_moderation_mail_synchronously() {
+    use app::models::NewsletterTestimonial;
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    app.get("/newsletter/recommend")
+        .await
+        .assert_ok()
+        .assert_see("Recommend this newsletter")
+        .assert_see_html("enctype=\"multipart/form-data\"")
+        .assert_see_html("name=\"_token\"")
+        .assert_header("cache-control", "private, no-store")
+        .assert_dont_see("Recommendations are not available");
+    app.post("/newsletter/recommend")
+        .form(serde_json::json!({
+            "text": "Practical <script>alert(1)</script> tips!", "author_name": "John Doe",
+            "author_title": "Developer", "author_url": "https://example.com",
+            "is_active": "1", "sort_order": "99",
+        }))
+        .await
+        .assert_redirect_to("/newsletter/recommend/thanks");
+    let testimonial = app
+        .scope(async || NewsletterTestimonial::query().first().await)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        testimonial.text,
+        "Practical <script>alert(1)</script> tips!"
+    );
+    assert_eq!(testimonial.author_name, "John Doe");
+    assert_eq!(testimonial.author_title.as_deref(), Some("Developer"));
+    assert_eq!(
+        testimonial.author_url.as_deref(),
+        Some("https://example.com")
+    );
+    assert!(!testimonial.is_active);
+    assert_eq!(testimonial.sort_order, 0);
+    assert!(testimonial.avatar_url.is_none());
+    mail.assert_sent_times::<laravel::mail::Message>(1);
+    assert!(mail.queued::<laravel::mail::Message>().is_empty());
+    let messages = mail.sent::<laravel::mail::Message>();
+    assert!(messages[0].has_to("freek@spatie.be"));
+    assert!(!messages[0].html().unwrap().contains("<script>"));
+    let approve = moderation_url(messages[0].html().unwrap(), "approve");
+    let reject = moderation_url(messages[0].html().unwrap(), "reject");
+    app.get("/1-article-1")
+        .await
+        .assert_ok()
+        .assert_dont_see("John Doe");
+    app.get(&approve)
+        .await
+        .assert_ok()
+        .assert_see("Testimonial approved");
+    let active = app
+        .scope(async || NewsletterTestimonial::query().find(testimonial.id).await)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(active.is_active);
+    app.get("/1-article-1")
+        .await
+        .assert_ok()
+        .assert_see("John Doe");
+    app.get(&reject)
+        .await
+        .assert_ok()
+        .assert_see("Testimonial rejected");
+    assert_eq!(
+        app.scope(async || NewsletterTestimonial::query().count().await)
+            .await
+            .unwrap(),
+        0
+    );
+    app.get(&reject).await.assert_not_found();
+}
+
+#[tokio::test]
+async fn testimonials_validate_required_fields_lengths_and_safe_urls() {
+    use app::models::NewsletterTestimonial;
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    for input in [
+        serde_json::json!({}),
+        serde_json::json!({"text":" ","author_name":" "}),
+        serde_json::json!({"text":"x".repeat(501),"author_name":"Reader"}),
+        serde_json::json!({"text":"Useful","author_name":"x".repeat(256)}),
+        serde_json::json!({"text":"Useful","author_name":"Reader","author_title":"x".repeat(256)}),
+        serde_json::json!({"text":"Useful","author_name":"Reader","author_url":"not-a-url"}),
+        serde_json::json!({"text":"Useful","author_name":"Reader","author_url":"javascript:alert(1)"}),
+    ] {
+        app.post("/newsletter/recommend")
+            .json(input)
+            .await
+            .assert_status(422);
+    }
+    assert_eq!(
+        app.scope(async || NewsletterTestimonial::query().count().await)
+            .await
+            .unwrap(),
+        0
+    );
+    mail.assert_nothing_sent();
+    app.post("/newsletter/recommend")
+        .form(serde_json::json!({
+            "text":"x".repeat(500),"author_name":"n".repeat(255),"author_title":"t".repeat(255),
+            "author_url":"",
+        }))
+        .await
+        .assert_redirect_to("/newsletter/recommend/thanks");
+    let invalid = app
+        .post("/newsletter/recommend")
+        .header("referer", "http://localhost/newsletter/recommend")
+        .form(serde_json::json!({"text":"Keep my recommendation","author_name":""}))
+        .await;
+    invalid.assert_redirect_to("http://localhost/newsletter/recommend");
+    app.get("/newsletter/recommend")
+        .with_cookies_from(&invalid)
+        .await
+        .assert_ok()
+        .assert_see("Keep my recommendation")
+        .assert_see_html("aria-invalid=\"true\"");
+}
+
+#[tokio::test]
+async fn testimonials_avatar_is_decoded_resized_stored_and_deleted_on_rejection() {
+    use app::models::NewsletterTestimonial;
+    use laravel::http::client::Attachment;
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    let disk = app
+        .scope(async || laravel::storage::fake("avatars"))
+        .await
+        .unwrap();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(1600, 800, image::Rgb([30, 80, 140]))
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    app.post("/newsletter/recommend")
+        .form(serde_json::json!({"text":"Useful!","author_name":"Jane"}))
+        .attach(
+            "avatar",
+            Attachment::from_data(bytes.into_inner(), "../../portrait.png"),
+        )
+        .await
+        .assert_redirect_to("/newsletter/recommend/thanks");
+    let testimonial = app
+        .scope(async || NewsletterTestimonial::query().first().await)
+        .await
+        .unwrap()
+        .unwrap();
+    let path = format!("rust-testimonials/{}.jpg", testimonial.id);
+    assert_eq!(
+        testimonial.avatar_url,
+        Some(format!("http://localhost/avatars/{path}"))
+    );
+    let converted = app
+        .scope(async || laravel::storage::disk("avatars")?.get(&path).await)
+        .await
+        .unwrap();
+    assert_eq!(
+        image::guess_format(&converted).unwrap(),
+        image::ImageFormat::Jpeg
+    );
+    let converted = image::load_from_memory(&converted).unwrap();
+    assert_eq!((converted.width(), converted.height()), (1024, 512));
+    app.get(testimonial.avatar_url.unwrap())
+        .await
+        .assert_ok()
+        .assert_header("content-type", "image/jpeg");
+    let messages = mail.sent::<laravel::mail::Message>();
+    app.get(moderation_url(messages[0].html().unwrap(), "reject"))
+        .await
+        .assert_ok();
+    app.scope(async || disk.assert_missing(&path).await).await;
+}
+
+#[tokio::test]
+async fn testimonials_reject_non_images_corrupt_images_and_oversized_uploads() {
+    use app::models::NewsletterTestimonial;
+    use laravel::http::client::Attachment;
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    for (name, bytes) in [
+        ("document.pdf", b"%PDF-1.4 not an image".to_vec()),
+        ("script.png", b"<?php echo 'unsafe';".to_vec()),
+        ("broken.png", b"\x89PNG\r\n\x1a\ntruncated".to_vec()),
+        (
+            "huge.jpg",
+            [b"\xff\xd8\xff\xe0".as_slice(), &vec![0; 1024 * 1024]].concat(),
+        ),
+    ] {
+        let response = app
+            .post("/newsletter/recommend")
+            .header("accept", "application/json")
+            .form(serde_json::json!({"text":"Useful!","author_name":"Jane"}))
+            .attach(
+                "avatar",
+                Attachment::from_data(bytes, name).mime("image/png"),
+            )
+            .await;
+        response.assert_status(422);
+        assert!(response.json()["errors"]["avatar"][0].is_string());
+    }
+    assert_eq!(
+        app.scope(async || NewsletterTestimonial::query().count().await)
+            .await
+            .unwrap(),
+        0
+    );
+    mail.assert_nothing_sent();
+}
+
+#[tokio::test]
+async fn testimonials_enforce_fifteen_successful_submissions_per_ip_fixed_hour() {
+    use app::models::NewsletterTestimonial;
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    for _ in 0..14 {
+        app.post("/newsletter/recommend")
+            .form(serde_json::json!({"text":"Useful","author_name":"Reader"}))
+            .await
+            .assert_redirect_to("/newsletter/recommend/thanks");
+    }
+    let input = serde_json::json!({"text":"Last slot","author_name":"Reader"});
+    let (first, second) = tokio::join!(
+        app.post("/newsletter/recommend")
+            .header("accept", "application/json")
+            .form(&input),
+        app.post("/newsletter/recommend")
+            .header("accept", "application/json")
+            .form(&input),
+    );
+    let mut statuses = [first.status().as_u16(), second.status().as_u16()];
+    statuses.sort();
+    assert_eq!(statuses, [302, 422]);
+    app.travel(std::time::Duration::from_secs(3599));
+    app.post("/newsletter/recommend")
+        .json(serde_json::json!({"text":"Still blocked","author_name":"Reader"}))
+        .await
+        .assert_status(422)
+        .assert_see("You have submitted too many recommendations");
+    assert_eq!(
+        app.scope(async || NewsletterTestimonial::query().count().await)
+            .await
+            .unwrap(),
+        15
+    );
+    mail.assert_sent_times::<laravel::mail::Message>(15);
+    app.post("/newsletter/recommend")
+        .with_ip(std::net::IpAddr::from([203, 0, 113, 9]))
+        .form(serde_json::json!({"text":"Different reader","author_name":"Reader"}))
+        .await
+        .assert_redirect_to("/newsletter/recommend/thanks");
+    app.travel(std::time::Duration::from_secs(2));
+    app.post("/newsletter/recommend")
+        .form(serde_json::json!({"text":"Allowed again","author_name":"Reader"}))
+        .await
+        .assert_redirect_to("/newsletter/recommend/thanks");
+    mail.assert_sent_times::<laravel::mail::Message>(17);
+}
+
+#[tokio::test]
+async fn testimonials_moderation_requires_untampered_unexpired_signed_urls() {
+    use app::models::NewsletterTestimonial;
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    app.post("/newsletter/recommend")
+        .form(serde_json::json!({"text":"Pending","author_name":"Reader"}))
+        .await
+        .assert_redirect();
+    let messages = mail.sent::<laravel::mail::Message>();
+    let mut signed_urls = Vec::new();
+    for action in ["approve", "reject"] {
+        let url = moderation_url(messages[0].html().unwrap(), action);
+        app.get(format!("/testimonials/1/{action}"))
+            .await
+            .assert_status(403);
+        app.get(format!("{url}&unexpected=1"))
+            .await
+            .assert_status(403);
+        app.get(url.replace("/testimonials/1/", "/testimonials/2/"))
+            .await
+            .assert_status(403);
+        app.get(url.replace("http://localhost/", "http://attacker.test/"))
+            .await
+            .assert_status(403);
+        signed_urls.push(url);
+    }
+    app.travel(std::time::Duration::from_secs(32 * 24 * 3600));
+    for url in signed_urls {
+        app.get(url).await.assert_status(403);
+    }
+    let testimonial = app
+        .scope(async || NewsletterTestimonial::query().first().await)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!testimonial.is_active);
+}
+
+#[tokio::test]
+async fn testimonials_use_the_attached_assets_bucket_instead_of_local_avatars() {
+    use app::models::NewsletterTestimonial;
+    use laravel::config::filesystems::LaravelCloudDisk;
+    use laravel::http::client::Attachment;
+    let app = configured_app(|config| {
+        config.filesystems.add_disk(
+            "object-storage",
+            LaravelCloudDisk::new(
+                "assets",
+                "https://objects.example.test",
+                "fixture-key",
+                "fixture-secret",
+            )
+            .public_url("https://assets.example.test"),
+        );
+    })
+    .await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    let disk = app
+        .scope(async || laravel::storage::fake("object-storage"))
+        .await
+        .unwrap();
+    app.post("/newsletter/recommend")
+        .form(serde_json::json!({"text":"Useful!","author_name":"Cloud reader"}))
+        .attach("avatar", Attachment::from_path("public/images/avatar.webp"))
+        .await
+        .assert_redirect_to("/newsletter/recommend/thanks");
+    let testimonial = app
+        .scope(async || NewsletterTestimonial::query().first().await)
+        .await
+        .unwrap()
+        .unwrap();
+    let path = format!("avatars/rust-testimonials/{}.jpg", testimonial.id);
+    app.scope(async || disk.assert_exists(&path).await).await;
+    assert!(testimonial.avatar_url.unwrap().ends_with(&path));
+    let messages = mail.sent::<laravel::mail::Message>();
+    app.get(moderation_url(messages[0].html().unwrap(), "reject"))
+        .await
+        .assert_ok();
+    app.scope(async || disk.assert_missing(&path).await).await;
+}
+
+#[tokio::test]
+async fn testimonials_roll_back_and_remove_the_avatar_when_mail_fails() {
+    use app::models::NewsletterTestimonial;
+    use laravel::http::client::Attachment;
+    let app = configured_app(|config| {
+        config.mail.default = "resend".into();
+        config
+            .mail
+            .add_mailer("resend", laravel::config::mail::Resend::new(""));
+    })
+    .await;
+    let disk = app
+        .scope(async || laravel::storage::fake("avatars"))
+        .await
+        .unwrap();
+    app.post("/newsletter/recommend")
+        .form(serde_json::json!({"text":"Useful!","author_name":"Reader"}))
+        .attach("avatar", Attachment::from_path("public/images/avatar.webp"))
+        .await
+        .assert_status(500);
+    app.scope(async || {
+        assert_eq!(NewsletterTestimonial::query().count().await?, 0);
+        disk.assert_missing("rust-testimonials/1.jpg").await;
+        assert_eq!(
+            laravel::cache::get::<i64>("testimonial-submission:127.0.0.1").await?,
+            None
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
