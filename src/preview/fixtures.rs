@@ -88,6 +88,7 @@ pub async fn schema() -> laravel::Result<()> {
             table.text("shared_tweet_text").nullable();
             table.string("shared_tweet_author").nullable();
             table.string("series_slug").nullable();
+            table.json("embedding").nullable();
             table.json("related_post_ids").nullable();
             table.string("preview_secret");
             table.timestamps();

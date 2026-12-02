@@ -1,4 +1,5 @@
 pub mod content;
+pub mod embeddings;
 pub mod mcp;
 pub mod newsletter;
 pub mod newsletter_draft;

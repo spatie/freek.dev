@@ -716,6 +716,23 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
             .update()
             .related_post_ids(serde_json::json!([related.id]))
             .await?;
+        laravel::db::table("posts")
+            .filter(laravel::db::col("id").is_in([1_i64, related.id]))
+            .update(laravel::db::values! { embedding: serde_json::json!([0.25, 0.75]) })
+            .await?;
+        assert_eq!(app::services::embeddings::compute_related().await?, 2);
+        assert_eq!(
+            Post::query().find(1).await?.unwrap().related_post_ids,
+            Some(serde_json::json!([related.id]))
+        );
+        assert_eq!(
+            Post::query()
+                .find(related.id)
+                .await?
+                .unwrap()
+                .related_post_ids,
+            Some(serde_json::json!([1]))
+        );
         Ok::<_, laravel::Error>(())
     })
     .await

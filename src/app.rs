@@ -103,6 +103,8 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
             commands.add::<console::publish_scheduled_posts::publish_scheduled>();
             commands.add::<console::preheat_og_images::preheat>();
             commands.add::<console::migrate_post_images::migrate>();
+            commands.add::<console::embeddings::generate>();
+            commands.add::<console::embeddings::compute>();
         })
         .with_views(|views, _| {
             views.namespace("blog", laravel::embed!("resources/views"));

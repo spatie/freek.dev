@@ -52,7 +52,17 @@ pub struct TaggingConfig {
     pub anthropic_key: String,
 }
 
+#[derive(Clone, Default)]
+pub struct EmbeddingConfig {
+    pub enabled: bool,
+    pub openai_key: String,
+}
+
 pub fn configure(config: &mut Config, env: &Env) {
+    config.set(EmbeddingConfig {
+        enabled: env.get("BLOG_EMBEDDINGS_ENABLED").unwrap_or(false),
+        openai_key: env.get("OPENAI_API_KEY").unwrap_or_default(),
+    });
     config.set(CrawlConfig {
         allow_private_networks: env
             .get("SITE_SEARCH_ALLOW_PRIVATE_NETWORKS")
