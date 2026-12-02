@@ -119,6 +119,22 @@ Images keep their content-hashed names. Unchanged titles reuse their existing fi
 4. After approval for a live content check, save a new post, then change its title. Verify both returned OG URLs serve JPEGs after reconciliation, and the old file remains readable. Check persisted pending/completed generations and `post-images:reconcile` errors. Confirm a transient capture failure recovers, and a restart resumes pending work. No production check or setting change is authorized by this plan.
 5. To pause captures while retaining new intent, keep reconciliation true and set capture false. To roll back the app, first turn both flags off, deploy the prior approved build, and leave the additive table and all image files intact. Resume with the new build and both flags true; the persisted pending requests are retained.
 
+### Embeddings and related posts
+
+Embeddings power the existing "Keep reading" section, not site search. Both commands run directly to completion without a scheduler or queue worker:
+
+```sh
+cargo run -- app:generate-embeddings --dry-run
+cargo run -- app:generate-embeddings --limit=10
+cargo run -- app:compute-related-posts
+```
+
+Generation requires `BLOG_EMBEDDINGS_ENABLED=true` and `OPENAI_API_KEY`. It sends each published, non-archived post's title and HTML-stripped source text to OpenAI, truncated to 32,000 Unicode characters, using `text-embedding-3-small` with 1,536 dimensions, like PHP. OpenAI charges for input tokens; character limits do not guarantee the provider's token limit. `--dry-run` counts selection without API calls or writes, and `--limit` bounds a run. Do not run concurrent generation commands. Failed runs exit nonzero and retain completed embeddings; rerun without `--force` to resume missing posts. `--force` also replaces existing embeddings and incurs those costs again. Automatic generation on save remains disabled, like PHP's commented-out chain.
+
+Related-post computation needs no AI credentials and makes no AI requests. It compares stored vectors for published, non-archived posts, excludes the post itself, and saves five IDs in descending cosine similarity. Equal scores retain newest-publication/ID order. Zero vectors score zero; empty vectors get no related IDs and are excluded as candidates. Invalid or mismatched vectors fail before writes. Existing vectors must come from the same model and dimensions. Computation loads only IDs/vectors once, uses pairwise comparisons, and updates related IDs transactionally without publication, social or tagging side effects. It clears origin response cache and records edge invalidation using the existing server-tick mechanism. Run generation, then computation, to include new posts.
+
+No migration is added. Both commands reuse PHP's `posts.embedding` and `posts.related_post_ids` JSON columns from `2026_02_13_003946_add_embedding_columns_to_posts_table`. Before any approved rollout, verify those columns exist and that the existing Rust cache/edge-invalidation storage rollout has been completed. Do not run the native migration set against production's PHP-only ledger as part of this feature. If either column is absent, stop and prepare a separately reviewed additive schema change. First test a reviewed build against a writable disposable fixture with synthetic data, then approve deployment and any production command separately. Leave generation disabled until an OpenAI budget is agreed; existing vectors can be recomputed without paid API calls. Read-only copy mode blocks both commands. Backing out the application leaves these PHP-compatible JSON values readable by the prior app.
+
 ### Flare
 
 `flareapp =0.3.1` uses the official `laravel` feature and provider in `src/app.rs`. It reports failed requests, jobs, scheduled tasks and workflows, and handled errors passed to `laravel::report()`. The provider owns the client lifecycle and avoids duplicate panic reports. It does not start a client or register reporting hooks in the testing environment.
@@ -162,7 +178,7 @@ Deployments must preserve the existing APP_KEY, database identity, health secret
 The application is runnable, but this is not a claim that every original workflow or every Cloud configuration has been validated.
 
 - Recommendation submission, testimonial submission/avatar conversion and some source CLI, backup and pruning operations remain unported.
-- External Mailcoach delivery/template wrapping, the optional Mailgun transport, real social posting, GA4 delivery, capture and AI provider behavior need separate validation. OpenAI embeddings and related-post computation remain inactive, like the commented-out source chain.
+- External Mailcoach delivery/template wrapping, the optional Mailgun transport, real social posting, GA4 delivery, capture and AI provider behavior need separate validation. Embedding generation and related-post computation are manual commands; the automatic source chain remains inactive.
 - Long-running schedulers/workers, restart recovery, multi-replica storage and the source's detached Cloud crawl lifecycle need operational checks before activation.
 - Legacy PHP sessions are not migrated. Full original-schema coverage, remaining SEO/JavaScript details and real media conversions need further checks.
 - MCP writes return their saved result when an after-commit callback fails, while pre-commit failures roll back. Editing a published post preserves its publication date unless explicitly changed; publishing now sets the current Brussels time.
