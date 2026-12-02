@@ -30,6 +30,7 @@ fn application(
     debug: bool,
     environment: &str,
     broken_db: bool,
+    cloud: bool,
 ) -> (Application, Logs) {
     static LOGS: LazyLock<Logs> = LazyLock::new(Logs::default);
     static LOGGER: OnceLock<laravel::foundation::LogGuard> = OnceLock::new();
@@ -39,6 +40,7 @@ fn application(
         .unwrap()
         .replace_env(Env::default())
         .with_env("APP_ENV", environment)
+        .with_env("LARAVEL_CLOUD", if cloud { "1" } else { "0" })
         .with_env("APP_DEBUG", debug.to_string())
         .with_env("CACHE_STORE", "database")
         .with_env("SESSION_DRIVER", "database")
@@ -96,7 +98,7 @@ fn assert_private(response: &TestResponse) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn missing_empty_or_wrong_secret_fails_closed_even_when_database_is_unavailable() {
     for configured in [None, Some(""), Some(SECRET)] {
-        let (app, logs) = application(configured, false, "production", true);
+        let (app, logs) = application(configured, false, "production", true, true);
         let missing = app.get(PATH).await;
         missing.assert_status(403);
         assert_eq!(missing.json(), serde_json::json!({"error": "Forbidden"}));
@@ -127,7 +129,7 @@ async fn missing_empty_or_wrong_secret_fails_closed_even_when_database_is_unavai
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn authorized_package_json_is_fresh_stateless_and_tracks_real_database_loss_and_recovery() {
-    let (app, logs) = application(Some(SECRET), false, "production", false);
+    let (app, logs) = application(Some(SECRET), false, "production", false, true);
     for expected in ["ok", "failed", "ok"] {
         let response = app
             .get(PATH)
@@ -203,7 +205,7 @@ async fn authorized_package_json_is_fresh_stateless_and_tracks_real_database_los
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn debug_and_nonproduction_environment_are_failed_not_fake_green() {
-    let (app, _) = application(Some(SECRET), true, "local", false);
+    let (app, _) = application(Some(SECRET), true, "local", false, true);
     let response = app
         .get(PATH)
         .header("oh-dear-health-check-secret", SECRET)
@@ -217,7 +219,7 @@ async fn debug_and_nonproduction_environment_are_failed_not_fake_green() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unavailable_database_is_a_sanitized_failed_check_not_an_error_page() {
-    let (app, logs) = application(Some(SECRET), false, "production", true);
+    let (app, logs) = application(Some(SECRET), false, "production", true, true);
     let response = app
         .get(PATH)
         .header("oh-dear-health-check-secret", SECRET)
@@ -230,6 +232,11 @@ async fn unavailable_database_is_a_sanitized_failed_check_not_an_error_page() {
             .text()
             .contains("Could not connect to the database")
     );
+    app.command("health:check")
+        .await
+        .assert_failed()
+        .assert_output_contains("Could not connect to the database")
+        .assert_output_missing("private-dsn-marker");
     let logs = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
     assert!(!logs.contains(SECRET));
     assert!(!logs.contains("private-dsn-marker"));
@@ -237,7 +244,7 @@ async fn unavailable_database_is_a_sanitized_failed_check_not_an_error_page() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_existing_nonempty_short_secret_is_accepted_without_rotation() {
-    let (app, _) = application(Some("x"), false, "production", false);
+    let (app, _) = application(Some("x"), false, "production", false, true);
     let response = app
         .get(PATH)
         .header("oh-dear-health-check-secret", "x")
@@ -245,4 +252,35 @@ async fn an_existing_nonempty_short_secret_is_accepted_without_rotation() {
     response.assert_status(200);
     assert_eq!(status(&response, "Database"), "ok");
     assert_eq!(response.json()["checkResults"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disk_space_is_checked_only_off_cloud_in_both_http_and_direct_command() {
+    for cloud in [false, true] {
+        let (app, _) = application(Some(SECRET), false, "production", false, cloud);
+        let response = app
+            .get(PATH)
+            .header("oh-dear-health-check-secret", SECRET)
+            .await;
+        response.assert_ok();
+        let names: Vec<_> = response.json()["checkResults"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|check| check["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(names.contains(&"UsedDiskSpace".into()), !cloud);
+        if !cloud {
+            assert_eq!(status(&response, "UsedDiskSpace"), "ok");
+        }
+        let command = app.command("health:check").await;
+        command
+            .assert_successful()
+            .assert_output_contains("Database");
+        if cloud {
+            command.assert_output_missing("UsedDiskSpace");
+        } else {
+            command.assert_output_contains("UsedDiskSpace");
+        }
+    }
 }

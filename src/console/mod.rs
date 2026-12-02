@@ -1,12 +1,18 @@
+pub mod backup_assets;
 pub mod clear_response_cache;
 pub mod crawl_site_search;
 pub mod embeddings;
 pub mod generate_newsletter;
 pub mod migrate_post_images;
 pub mod preheat_og_images;
+pub mod prune;
 pub mod publish_scheduled_posts;
 pub mod refresh_popular_posts;
+pub mod repair_oh_dear_seo;
+pub mod review_post_tags;
+pub mod rewrite_asset_urls;
 pub mod sync_newsletter_campaigns;
+pub mod update_tweet_permalinks;
 
 use laravel::{event::Event, foundation::ApplicationBuilder, schedule::TaskResult};
 use spatie_schedule_monitor::{MonitoredTask, ScheduleMonitor};

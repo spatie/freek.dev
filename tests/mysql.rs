@@ -1341,4 +1341,26 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     images.travel(laravel::time::Span::new().seconds(20));
     images.tick("post-images:reconcile").await.unwrap();
     captures.assert_sent_count(2);
+
+    app.scope(async || {
+        let backups = laravel::storage::fake("local").unwrap();
+        app.command("backup:run --only-db --filename=mysql-fixture.zip")
+            .await
+            .assert_successful();
+        let name = laravel::config()
+            .section::<spatie_backup::Config>()
+            .backup
+            .name
+            .clone();
+        let path = format!("{name}/mysql-fixture.zip");
+        backups.assert_exists(&path).await;
+        let archive = laravel::storage::disk("local")
+            .unwrap()
+            .get(&path)
+            .await
+            .unwrap();
+        assert_eq!(&archive[..4], b"PK\x03\x04");
+        assert!(archive.windows(4).any(|bytes| bytes == b".sql"));
+    })
+    .await;
 }
