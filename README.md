@@ -58,7 +58,26 @@ Newsletter generation creates a Mailcoach draft; it never sends or schedules a c
 
 The native scheduler defines response-cache clearing, campaign sync, site-search crawling, popular-post refresh and scheduled publication in `Europe/Brussels`. Registration does not start a scheduler or worker. Database jobs require a separate `queue:work database` process and their native tables. Existing queued job names are explicitly retained across application-module moves.
 
-Production guest GET pages and feeds use a five-minute edge lifetime and a one-minute browser lifetime. The edge lifetime is temporarily bounded while purge eviction is investigated; restore the original one-day lifetime only after save and publish reliably evict cached responses. Session cookies, authorization, draft previews, signed links and account/submission/admin routes bypass caching at the origin. An already-cached public response contains no private data or same-origin form tokens. Configure `LARAVEL_CLOUD_PURGE_TOKEN` and `LARAVEL_CLOUD_ENVIRONMENT_ID` for synchronous invalidation after committed content changes; the purge does not need a queue table or worker. Purge failures are reported without undoing saved content. Verify private-response safety and actual expiry before leaving Cloud's cache strategy enabled.
+Production guest GET pages and feeds use a five-minute edge lifetime and a one-minute browser lifetime. Keep the edge lifetime bounded until live repeated-save checks prove eviction. Session cookies, authorization, draft previews, signed links and account/submission/admin routes bypass caching at the origin. An already-cached public response contains no private data or same-origin form tokens. Verify private-response safety and actual expiry before leaving Cloud's cache strategy enabled.
+
+### Recoverable edge invalidation
+
+Configure `LARAVEL_CLOUD_PURGE_TOKEN` and `LARAVEL_CLOUD_ENVIRONMENT_ID`, or the existing Cloudflare zone/token settings. Content changes record pending invalidations in `rust_edge_invalidations`, inside the content transaction where available. Origin response-cache clearing runs after commit. If recording the intent fails, transactional changes roll back; external purge failures are reported and stay pending without undoing saved content.
+
+The `edge-cache:retry` tick runs only in `serve`, immediately at startup and then five seconds after each invocation finishes. No scheduler or queue worker is required. Read-only copies and configurations without purge credentials do no work. Other schedules, OG capture and queued jobs remain unchanged.
+
+Cloud can silently suppress identical purges within one minute. Each newly dirty target waits 65 seconds; further saves coalesce without postponing that deadline. Each provider has independent persistent state. A successful purge acknowledges only the generation it claimed, so a save during the request remains pending. Requests have a ten-second timeout, a 75-second crash-recovery reservation, and a 65-second cooldown after completion, including errors. Atomic database claims and owner tokens coordinate competing server processes. The table contains no credentials.
+
+Pending work and cooldowns survive restarts, but execution requires a running server. There is no scale-zero wake-up. Origin response-cache storage and cross-replica behavior are unchanged.
+
+#### Schema-first rollout
+
+Production currently auto-deploys pushes to `main` and has no migration deployment command. Merging therefore requires rollout approval; do not expect deployment to create the table automatically.
+
+1. **Schema first:** review production's pending migrations and approve applying `2026_12_02_000009_create_edge_invalidations` using a migration-only execution of the reviewed build, before replacing the serving app. Verify the table and migration ledger entry. The prior app can keep serving with this empty additive table. Never use fixture or copy commands for this step.
+2. **Application second:** authorize deployment. `serve` automatically starts this tick with the existing purge credentials. Do not enable a scheduler or worker or change the five-minute TTL. Check boot health and invalidation-table errors. Deployment/manual purges are outside the tick's coordination; wait out their one-minute suppression window before live checks.
+3. **Live checks:** prime an article and listing at the real edge, make two distinct saves within one minute, and verify the latest content after the delayed purge. Save during an in-flight purge and verify a later purge picks it up. Restart with pending work and verify recovery after its reservation expires. Check failed providers remain pending and private routes retain their cache policy. Check every serving replica's origin cache too; edge HTTP success alone does not prove fresh HTML.
+4. **Keep the five-minute TTL** until the above evidence supports a separately reviewed one-day lifetime. To back out, use the approved release path to deploy the prior build and leave the additive table intact. Pending work remains, but the prior app will not reconcile it.
 
 OG capture, social posting and AI tagging default to off through `BLOG_OG_CAPTURE_ENABLED`, `BLOG_SOCIAL_ENABLED` and `BLOG_AI_TAGGING_ENABLED`. Keep providers disabled during fixture checks. Capture uses the OG-image package's Cloudflare integration; normal post requests do not capture screenshots. Provider tests use loopback servers and fakes, not real accounts. Existing storage URLs remain readable without adding an upload proxy.
 

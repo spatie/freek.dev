@@ -577,13 +577,12 @@ async fn save(resource: Resource, id: Option<i64>, request: Request) -> laravel:
                 .sync_names(&Tags::new("en")?, &names, None)
                 .await?;
             crate::services::publication::post_saved(id).await?;
+        } else {
+            invalidate().await?;
         }
         Ok(id)
     })
     .await?;
-    if resource.slug != "posts" {
-        invalidate().await?;
-    }
     Ok(Redirect::to(format!("/admin/{}/{id}/edit", resource.slug))
         .with("status", "Saved successfully.")
         .into_response())
@@ -658,10 +657,9 @@ async fn delete(resource: Resource, ids: &[i64]) -> laravel::Result<()> {
             .filter(col("id").is_in(ids))
             .delete()
             .await?;
-        Ok(())
+        invalidate().await
     })
-    .await?;
-    invalidate().await
+    .await
 }
 
 #[derive(Deserialize)]

@@ -1166,4 +1166,46 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .await
         .assert_ok()
         .assert_dont_see("Body frequency fixture");
+
+    let database = app.config().database.clone();
+    let edge = app::testing::configure()
+        .unwrap()
+        .with_config(move |config, _| {
+            config.database = database;
+            config.set(app::config::services::EdgeCacheConfig {
+                cloud_environment: "fixture-environment".into(),
+                cloud_token: "fixture-cloud-token".into(),
+                ..Default::default()
+            });
+        })
+        .create();
+    edge.freeze_time();
+    let http = edge
+        .scope(async || {
+            laravel::http::client::fake().prevent_stray_requests().with(
+                "https://cloud.laravel.com/api/environments/fixture-environment/purge-edge-cache",
+                200,
+            )
+        })
+        .await;
+    for _ in 0..2 {
+        edge.scope(async || app::jobs::edge_cache::PurgeEdgeCache.dispatch_sync().await)
+            .await
+            .unwrap();
+    }
+    edge.tick("edge-cache:retry").await.unwrap();
+    http.assert_nothing_sent();
+    edge.travel(laravel::time::Span::new().seconds(65));
+    edge.tick("edge-cache:retry").await.unwrap();
+    http.assert_sent_count(1);
+    edge.travel(laravel::time::Span::new().seconds(100));
+    edge.scope(async || app::jobs::edge_cache::PurgeEdgeCache.dispatch_sync().await)
+        .await
+        .unwrap();
+    edge.tick("edge-cache:retry").await.unwrap();
+    http.assert_sent_count(1);
+    edge.travel(laravel::time::Span::new().seconds(65));
+    edge.tick("edge-cache:retry").await.unwrap();
+    edge.tick("edge-cache:retry").await.unwrap();
+    http.assert_sent_count(2);
 }

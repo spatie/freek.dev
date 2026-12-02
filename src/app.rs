@@ -30,6 +30,14 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
         .with_config(crate::config::configure)
         .booted(|app| async move { copy_preview::validate(app.config()) })
         .with_migrations(laravel::db::migrations!("database/migrations"))
+        .with_ticks(|ticks, _| {
+            use laravel::time::ToSpan;
+            ticks
+                .every(5.seconds(), crate::jobs::edge_cache::retry_pending)
+                .name("edge-cache:retry")
+                .when(|host| host.is_server())
+                .immediately();
+        })
         .with_providers(move |providers| {
             providers.add(flareapp::laravel::provider(
                 flareapp::config!()

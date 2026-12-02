@@ -8,6 +8,8 @@ use crate::models::Post;
 
 #[path = "../../database/migrations/2026_12_01_000007_create_copy_preview_state.rs"]
 mod copy_state;
+#[path = "../../database/migrations/2026_12_02_000009_create_edge_invalidations.rs"]
+mod edge_invalidations;
 #[path = "../../database/migrations/2026_11_30_000003_create_rust_cache.rs"]
 mod native_cache;
 #[path = "../../database/migrations/2026_11_30_000004_create_rust_schedule_monitor.rs"]
@@ -47,6 +49,7 @@ async fn migrate_storage(connection: db::AnyConnection) -> laravel::Result<()> {
     native_sessions::migrate(&mut transaction).await?;
     native_queue::migrate(&mut transaction).await?;
     native_cache::migrate(&mut transaction).await?;
+    edge_invalidations::migrate(&mut transaction).await?;
     copy_state::migrate(&mut transaction).await?;
     transaction
         .query("UPDATE rust_copy_preview_state SET ready = TRUE WHERE id = 1")

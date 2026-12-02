@@ -89,6 +89,7 @@ async fn admin_requires_the_php_authorized_email_not_the_admin_flag() {
 #[tokio::test]
 async fn admin_content_changes_purge_without_a_queue_or_worker() {
     use laravel::http::client;
+    use laravel::time::ToSpan;
     let app = configured_app(|builder| {
         builder.with_config(|config, _| {
             config.set(app::config::services::EdgeCacheConfig {
@@ -99,6 +100,7 @@ async fn admin_content_changes_purge_without_a_queue_or_worker() {
         })
     })
     .await;
+    app.freeze_time();
     app.scope(async || db::default_connection()?.schema().drop("rust_jobs").await)
         .await
         .unwrap();
@@ -118,7 +120,10 @@ async fn admin_content_changes_purge_without_a_queue_or_worker() {
         }))
         .await
         .assert_status(302);
-    http.assert_sent_count(1);
+    app.get("/").await.assert_see("Live cache fixture");
+    app.tick("edge-cache:retry").await.unwrap();
+    http.assert_nothing_sent();
+    app.travel(30.seconds());
     app.post("/admin/posts/1")
         .acting_as(&user)
         .form(json!({
@@ -126,16 +131,27 @@ async fn admin_content_changes_purge_without_a_queue_or_worker() {
         }))
         .await
         .assert_status(302);
-    http.assert_sent_count(2);
+    app.get("/").await.assert_dont_see("Live cache fixture");
+    app.travel(34.seconds());
+    app.tick("edge-cache:retry").await.unwrap();
+    http.assert_nothing_sent();
+    app.travel(1.seconds());
+    app.tick("edge-cache:retry").await.unwrap();
+    http.assert_sent_count(1);
     app.post("/admin/posts/1/delete")
         .acting_as(&user)
         .await
         .assert_status(302);
-    http.assert_sent_count(3);
     app.post("/admin/newsletter-testimonials").acting_as(&user).form(json!({
         "author_name":"Cache fixture","text":"Public page change","sort_order":"1","is_active":"true"
     })).await.assert_status(302);
-    http.assert_sent_count(4);
+    app.travel(64.seconds());
+    app.tick("edge-cache:retry").await.unwrap();
+    http.assert_sent_count(1);
+    app.travel(1.seconds());
+    app.tick("edge-cache:retry").await.unwrap();
+    app.tick("edge-cache:retry").await.unwrap();
+    http.assert_sent_count(2);
 }
 
 #[tokio::test]
