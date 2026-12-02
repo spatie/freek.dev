@@ -14,13 +14,16 @@ pub async fn generate(
     dry_run: bool,
     console: &mut Console,
 ) -> laravel::Result<()> {
-    let count = crate::services::embeddings::generate(force, limit, dry_run).await?;
+    let (count, input_tokens) =
+        crate::services::embeddings::generate(force, limit, dry_run).await?;
     if dry_run {
         console.info(format!(
             "Would generate embeddings for {count} posts; no API calls or writes"
         ));
     } else {
-        console.info(format!("Generated embeddings for {count} posts"));
+        console.info(format!(
+            "Generated embeddings for {count} posts; {input_tokens} input tokens reported by OpenAI"
+        ));
     }
     Ok(())
 }

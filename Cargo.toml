@@ -43,10 +43,10 @@ spatie-laravel-og-image = "=0.1.0"
 spatie-laravel-health = "=0.1.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 flareapp = { version = "=0.3.1", default-features = false, features = ["ureq", "backtrace", "macros", "dotenv", "laravel", "host-details"] }
+tracing = "0.1"
 
 [dev-dependencies]
 wiremock = "0.6"
-tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["registry"] }
 
 [profile.dev]

@@ -73,14 +73,16 @@ async fn generation_is_inline_resumable_and_force_is_bounded_to_visible_posts() 
         .scope(async || {
             client::fake().prevent_stray_requests().with(
                 "https://api.openai.com/v1/embeddings",
-                json!({"data":[{"embedding":vector}]}),
+                json!({"data":[{"embedding":vector}],"usage":{"prompt_tokens":17}}),
             )
         })
         .await;
     app.command("app:generate-embeddings")
         .await
         .assert_successful()
-        .assert_error_output_contains("Generated embeddings for 102 posts");
+        .assert_error_output_contains(
+            "Generated embeddings for 102 posts; 1734 input tokens reported by OpenAI",
+        );
     http.assert_sent_count(102);
     http.assert_sent(|request| {
         request.has_header("authorization", "Bearer fixture-openai")
@@ -93,11 +95,15 @@ async fn generation_is_inline_resumable_and_force_is_bounded_to_visible_posts() 
     app.command("app:generate-embeddings")
         .await
         .assert_successful()
-        .assert_error_output_contains("Generated embeddings for 0 posts");
+        .assert_error_output_contains(
+            "Generated embeddings for 0 posts; 0 input tokens reported by OpenAI",
+        );
     app.command("app:generate-embeddings --force --limit=1")
         .await
         .assert_successful()
-        .assert_error_output_contains("Generated embeddings for 1 posts");
+        .assert_error_output_contains(
+            "Generated embeddings for 1 posts; 17 input tokens reported by OpenAI",
+        );
     http.assert_sent_count(103);
     app.scope(async || {
         assert_eq!(
@@ -194,9 +200,9 @@ async fn generation_preserves_saved_vectors_on_provider_failure_and_resumes_miss
             client::fake().prevent_stray_requests().with(
                 "https://api.openai.com/v1/embeddings",
                 client::sequence()
-                    .push(json!({"data":[{"embedding":vec![0.5;1536]}]}))
+                    .push(json!({"data":[{"embedding":vec![0.5;1536]}],"usage":{"prompt_tokens":17}}))
                     .push(429)
-                    .push(json!({"data":[{"embedding":vec![0.75;1536]}]})),
+                    .push(json!({"data":[{"embedding":vec![0.75;1536]}],"usage":{"prompt_tokens":23}})),
             )
         })
         .await;
@@ -204,7 +210,9 @@ async fn generation_preserves_saved_vectors_on_provider_failure_and_resumes_miss
     app.command("app:generate-embeddings")
         .await
         .assert_successful()
-        .assert_error_output_contains("Generated embeddings for 1 posts");
+        .assert_error_output_contains(
+            "Generated embeddings for 1 posts; 23 input tokens reported by OpenAI",
+        );
     http.assert_sent_count(3);
     app.scope(async || {
         for (id, expected) in [(1_i64, 0.5), (2, 0.75)] {
@@ -240,11 +248,13 @@ async fn generation_truncates_unicode_at_characters_and_rejects_invalid_provider
             client::fake().prevent_stray_requests().with(
                 "https://api.openai.com/v1/embeddings",
                 client::sequence()
-                    .push(json!({"data":[]}))
-                    .push(json!({"data":[{"embedding":[0.1,0.2]}]})),
+                    .push(json!({"data":[],"usage":{"prompt_tokens":7}}))
+                    .push(json!({"data":[{"embedding":[0.1,0.2]}],"usage":{"prompt_tokens":7}}))
+                    .push(json!({"data":[{"embedding":vec![0.5;1536]}]})),
             )
         })
         .await;
+    app.command("app:generate-embeddings").await.assert_failed();
     app.command("app:generate-embeddings").await.assert_failed();
     app.command("app:generate-embeddings").await.assert_failed();
     http.assert_sent(|request| request.data()["input"][0] == format!("{}\n\n", "é".repeat(31998)));

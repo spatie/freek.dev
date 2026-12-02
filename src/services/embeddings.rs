@@ -12,7 +12,11 @@ use serde_json::{Value, json};
 
 use crate::config::services::EmbeddingConfig;
 
-pub async fn generate(force: bool, limit: Option<u64>, dry_run: bool) -> laravel::Result<u64> {
+pub async fn generate(
+    force: bool,
+    limit: Option<u64>,
+    dry_run: bool,
+) -> laravel::Result<(u64, u64)> {
     crate::preview::copy_preview::require_writable()?;
     let mut query = db::table("posts")
         .select(["id", "title", "text"])
@@ -25,7 +29,7 @@ pub async fn generate(force: bool, limit: Option<u64>, dry_run: bool) -> laravel
         query = query.limit(limit);
     }
     if dry_run {
-        return Ok(query.select(["id"]).get::<(i64,)>().await?.len() as u64);
+        return Ok((query.select(["id"]).get::<(i64,)>().await?.len() as u64, 0));
     }
     let config = laravel::config();
     let settings = config.section::<EmbeddingConfig>();
@@ -36,10 +40,17 @@ pub async fn generate(force: bool, limit: Option<u64>, dry_run: bool) -> laravel
     }
     let mut batches = query.chunk_by_id::<(i64, String, Option<String>)>(100, "id");
     let mut count = 0;
+    let mut input_tokens = 0;
     while let Some(posts) = batches.try_next().await? {
         for (id, title, text) in posts {
-            let embedding =
+            let (embedding, tokens) =
                 generate_embedding(&title, text.as_deref().unwrap_or_default(), settings).await?;
+            tracing::info!(
+                post_id = id,
+                input_tokens = tokens,
+                "OpenAI embedding usage"
+            );
+            input_tokens += tokens;
             db::table("posts")
                 .filter(col("id").eq(id))
                 .update(values! { embedding: json!(embedding) })
@@ -47,14 +58,14 @@ pub async fn generate(force: bool, limit: Option<u64>, dry_run: bool) -> laravel
             count += 1;
         }
     }
-    Ok(count)
+    Ok((count, input_tokens))
 }
 
 async fn generate_embedding(
     title: &str,
     text: &str,
     settings: &EmbeddingConfig,
-) -> laravel::Result<Vec<f64>> {
+) -> laravel::Result<(Vec<f64>, u64)> {
     static TAGS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"(?s)<!--.*?-->|<(?:"[^"]*"|'[^']*'|[^'">])*>"#)
             .expect("static PHP strip_tags regex")
@@ -64,6 +75,11 @@ async fn generate_embedding(
     #[derive(Deserialize)]
     struct Output {
         data: Vec<Embedding>,
+        usage: Usage,
+    }
+    #[derive(Deserialize)]
+    struct Usage {
+        prompt_tokens: u64,
     }
     #[derive(Deserialize)]
     struct Embedding {
@@ -86,7 +102,7 @@ async fn generate_embedding(
     if embedding.len() != 1536 || embedding.iter().any(|value| !value.is_finite()) {
         return Err(laravel::Error::msg("OpenAI returned an invalid embedding"));
     }
-    Ok(embedding)
+    Ok((embedding, output.usage.prompt_tokens))
 }
 
 pub async fn compute_related() -> laravel::Result<usize> {
