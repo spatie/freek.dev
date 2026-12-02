@@ -6,6 +6,11 @@ import { runInNewContext } from 'node:vm';
 const manifest = JSON.parse(readFileSync(new URL('../public/build/.vite/manifest.json', import.meta.url), 'utf8'));
 const script = readFileSync(new URL(`../public/build/${manifest['resources/js/app.js'].file}`, import.meta.url), 'utf8');
 
+test('sent newsletters retain their original PNG logo URL', () => {
+  const logo = readFileSync(new URL('../public/images/murzicoon.png', import.meta.url));
+  assert.equal(logo.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+});
+
 test('read-only search navigates to an encoded same-origin GET URL', () => {
   for (const [query, expected] of [
     ['Laravel', '/search?query=Laravel'],
