@@ -2199,6 +2199,19 @@ async fn public_html_and_xml_cache_require_invalidation_and_isolate_header_varia
     })
     .await
     .unwrap();
+    for name in [
+        "cf-ray",
+        "x-request-id",
+        "x-amzn-trace-id",
+        "traceparent",
+        "tracestate",
+    ] {
+        app.get("/")
+            .header(name, "different-delivery-id")
+            .await
+            .assert_see("Older original")
+            .assert_dont_see("Changed title");
+    }
     for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
         app.get(path)
             .await

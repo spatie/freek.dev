@@ -165,7 +165,17 @@ impl RequestHasher for AllHeaders {
     fn hash(&self, request: &Request, url: &str, suffix: &str) -> String {
         let mut hash = Sha256::new();
         hash.update(DefaultHasher.hash(request, url, suffix));
-        let mut names: Vec<_> = request.headers().keys().collect();
+        // Delivery and trace IDs change per request, not per representation.
+        let mut names: Vec<_> = request
+            .headers()
+            .keys()
+            .filter(|name| {
+                !matches!(
+                    name.as_str(),
+                    "cf-ray" | "x-request-id" | "x-amzn-trace-id" | "traceparent" | "tracestate"
+                )
+            })
+            .collect();
         names.sort_by(|left, right| left.as_str().cmp(right.as_str()));
         for name in names {
             for value in request.headers().get_all(name) {
