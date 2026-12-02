@@ -53,6 +53,10 @@ tracing-subscriber = { version = "0.3", features = ["registry"] }
 [profile.dev]
 debug = 0
 
+# Generic route and middleware futures are instantiated in the application too.
+[profile.dev.package.freek-dev]
+opt-level = 1
+
 # S3 pending-file futures otherwise exhaust the stack in debug HTTP middleware.
 [profile.dev.package.laravel-rust-http]
 opt-level = 1
