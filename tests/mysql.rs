@@ -255,6 +255,20 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         let lock = laravel::cache::lock("analytics-fixture", std::time::Duration::from_secs(10))?;
         assert!(lock.acquire().await?);
         assert!(lock.release().await?);
+        let binary: Vec<u8> = (0..=255).collect();
+        laravel::cache::store("database")?
+            .put(
+                "binary-value",
+                binary.clone(),
+                std::time::Duration::from_secs(60),
+            )
+            .await?;
+        assert_eq!(
+            laravel::cache::store("database")?
+                .get::<Vec<u8>>("binary-value")
+                .await?,
+            Some(binary)
+        );
         assert_eq!(
             laravel::db::table("cache")
                 .filter(laravel::db::col("key").eq("php-cache-sentinel"))

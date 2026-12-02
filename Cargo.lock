@@ -1613,6 +1613,7 @@ dependencies = [
  "spatie-laravel-tags",
  "spatie-laravel-translatable",
  "tokio",
+ "tracing",
  "tracing-subscriber",
  "url",
  "wiremock",

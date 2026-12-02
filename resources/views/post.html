@@ -1,7 +1,6 @@
 {% extends 'blog::layout' %}
 {% block title %}{{ post.title }} - Freek Van der Herten's blog{% endblock %}
 {% block seo %}
-  <meta name="description" content="{{ post.description }}">
   {% if archived %}<meta name="robots" content="noindex, follow">{% endif %}
   <meta property="og:type" content="article">
   <meta property="og:title" content="{{ post.title }} | freek.dev">

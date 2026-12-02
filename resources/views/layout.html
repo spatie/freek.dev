@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Freek Van der Herten's blog on Laravel, PHP and AI{% endblock %}</title>
   {% if canonical|default(page_canonical)|default('') %}<link rel="canonical" href="{{ canonical|default(page_canonical) }}">{% endif %}
+  {% set page_description = post.description if post is defined else 'Freek Van der Herten writes about Laravel, PHP and AI. Co-owner of Spatie, maintainer of 300+ open source packages with over 2 billion downloads.' %}
+  <meta name="description" content="{{ page_description }}">
+  <meta property="og:site_name" content="freek.dev">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:description" content="{{ page_description }}">
+  <meta property="og:url" content="{{ url('') }}{{ path|default('/') }}">
+  <meta name="twitter:description" content="{{ page_description }}">
   {% block seo %}{% endblock %}
   <link rel="icon" href="/favicon.ico">
   {{ vite('resources/css/app.css', 'resources/js/app.js') }}
