@@ -25,11 +25,16 @@ pub async fn post_saved(id: i64) -> laravel::Result<()> {
             }
         }
         invalidate().await?;
+        if crate::services::post_images::reconciler_enabled() {
+            crate::services::post_images::request(id).await?;
+        }
         if post.published {
             publish_record(id).await?;
         } else {
             db::after_commit(async move || {
-                if crate::services::post_images::enabled() {
+                if crate::services::post_images::enabled()
+                    && !crate::services::post_images::reconciler_enabled()
+                {
                     crate::jobs::post_images::GeneratePostImage { id }
                         .dispatch()
                         .await?;
@@ -68,7 +73,9 @@ async fn publish_record(id: i64) -> laravel::Result<()> {
         })
         .await?;
     db::after_commit(async move || {
-        if crate::services::post_images::enabled() {
+        if crate::services::post_images::enabled()
+            && !crate::services::post_images::reconciler_enabled()
+        {
             crate::jobs::post_images::GeneratePostImage { id }
                 .dispatch()
                 .await?;

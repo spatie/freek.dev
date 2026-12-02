@@ -190,7 +190,7 @@ def verify_runtime(connection):
         raise copy_preview.CopyError("Copy opened before verification")
     if not copy_preview.query(connection, "SELECT id FROM posts WHERE published=TRUE LIMIT 1"):
         raise copy_preview.CopyError("No published content in restored copy")
-    for table in ["rust_sessions", "rust_jobs", "rust_failed_jobs", "rust_cache", "rust_cache_locks", "rust_edge_invalidations"]:
+    for table in ["rust_sessions", "rust_jobs", "rust_failed_jobs", "rust_cache", "rust_cache_locks", "rust_edge_invalidations", "rust_post_image_requests"]:
         if copy_preview.query(connection, "SELECT COUNT(*) FROM " + copy_preview.identifier(table)) != ((0,),):
             raise copy_preview.CopyError("Native executable or authentication state remains")
 

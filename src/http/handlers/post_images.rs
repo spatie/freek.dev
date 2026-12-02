@@ -14,7 +14,7 @@ pub async fn image(
     if crate::preview::copy_preview::enabled() {
         return Ok(StatusCode::NOT_FOUND.into_response());
     }
-    if !enabled() {
+    if !enabled() || crate::services::post_images::reconciler_enabled() {
         let metadata = match service.metadata(&filename).await {
             Ok(metadata) => metadata,
             Err(spatie_og_image::Error::Invalid(_) | spatie_og_image::Error::NotFound) => {

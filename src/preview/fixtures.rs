@@ -4,7 +4,7 @@ use laravel::model::create;
 use laravel::time::{Timestamp, civil::DateTime};
 use spatie_tags::{HasTags, Tags};
 
-use crate::models::Post;
+use crate::{console::migrate_post_images::schema as post_image_requests, models::Post};
 
 #[path = "../../database/migrations/2026_12_01_000007_create_copy_preview_state.rs"]
 mod copy_state;
@@ -50,6 +50,7 @@ async fn migrate_storage(connection: db::AnyConnection) -> laravel::Result<()> {
     native_queue::migrate(&mut transaction).await?;
     native_cache::migrate(&mut transaction).await?;
     edge_invalidations::migrate(&mut transaction).await?;
+    post_image_requests::migrate(&mut transaction).await?;
     copy_state::migrate(&mut transaction).await?;
     transaction
         .query("UPDATE rust_copy_preview_state SET ready = TRUE WHERE id = 1")

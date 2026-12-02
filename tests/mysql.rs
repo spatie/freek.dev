@@ -132,6 +132,37 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     })
     .await
     .unwrap();
+    app.command("app:migrate-og-requests")
+        .await
+        .assert_successful();
+    app.command("app:migrate-og-requests")
+        .await
+        .assert_successful();
+    app.scope(async || {
+        use laravel::db::{self, col};
+        assert!(
+            db::default_connection()?
+                .schema()
+                .has_table("rust_post_image_requests")
+                .await?
+        );
+        assert!(
+            !db::default_connection()?
+                .schema()
+                .has_table("rust_cache")
+                .await?
+        );
+        assert_eq!(
+            db::table("migrations")
+                .filter(col("migration").like("2026_%"))
+                .count()
+                .await?,
+            1
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
     // Upgrade the first Cloud checkpoint's unrecorded native tables without resetting data.
     app.command("migrate --force").await.assert_successful();
     app.scope(async || {
@@ -1201,4 +1232,61 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     edge.tick("edge-cache:retry").await.unwrap();
     edge.tick("edge-cache:retry").await.unwrap();
     http.assert_sent_count(2);
+
+    let database = app.config().database.clone();
+    let images = app::testing::configure()
+        .unwrap()
+        .with_config(move |config, _| {
+            config.database = database;
+            config.app.url = "http://localhost".into();
+            config.set(app::config::services::ImageConfig {
+                enabled: true,
+                reconcile: true,
+                cloudflare_account: "fixture-account".into(),
+                cloudflare_token: "fixture-token".into(),
+            });
+            config.section_mut::<spatie_og_image::Config>().image.scale = 1;
+        })
+        .create();
+    images.freeze_time();
+    images
+        .scope(async || laravel::storage::fake("public").unwrap())
+        .await;
+    let captures = images.scope(async || laravel::http::client::fake().prevent_stray_requests().with(
+        "https://api.cloudflare.com/client/v4/accounts/fixture-account/browser-rendering/screenshot",
+        laravel::http::client::response().body(include_bytes!("../public/images/og-image.jpg").to_vec()),
+    )).await;
+    let id = images
+        .scope(async || {
+            laravel::db::default_connection()?
+                .schema()
+                .drop("rust_jobs")
+                .await?;
+            let post = Post::query()
+                .order_by(Post::id.asc())
+                .first()
+                .await?
+                .unwrap();
+            app::services::publication::post_saved(post.id).await?;
+            app::services::publication::post_saved(post.id).await?;
+            Ok::<_, laravel::Error>(post.id)
+        })
+        .await
+        .unwrap();
+    images.tick("post-images:reconcile").await.unwrap();
+    captures.assert_sent_count(1);
+    images
+        .scope(async || {
+            use laravel::db::{self, col, values};
+            db::table("posts")
+                .filter(col("id").eq(id))
+                .update(values! { title: "MySQL changed title" })
+                .await?;
+            app::services::publication::post_saved(id).await
+        })
+        .await
+        .unwrap();
+    images.travel(laravel::time::Span::new().seconds(20));
+    images.tick("post-images:reconcile").await.unwrap();
+    captures.assert_sent_count(2);
 }

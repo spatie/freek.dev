@@ -42,6 +42,11 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
                 .name("popular-posts:refresh")
                 .when(|host| host.is_server())
                 .immediately();
+            ticks
+                .every(5.seconds(), post_images::reconcile_pending)
+                .name("post-images:reconcile")
+                .when(|host| host.is_server())
+                .immediately();
         })
         .with_providers(move |providers| {
             providers.add(flareapp::laravel::provider(
@@ -97,6 +102,7 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
             commands.add::<console::clear_response_cache::clear>();
             commands.add::<console::publish_scheduled_posts::publish_scheduled>();
             commands.add::<console::preheat_og_images::preheat>();
+            commands.add::<console::migrate_post_images::migrate>();
         })
         .with_views(|views, _| {
             views.namespace("blog", laravel::embed!("resources/views"));

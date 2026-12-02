@@ -1,4 +1,9 @@
 use laravel::view::{data, view};
+use laravel::{
+    container::Inject,
+    db::{self, col, values},
+    time::ToSpan,
+};
 use spatie_og_image::{CloudflareCapture, OgImage, Template};
 
 use crate::{config::services::ImageConfig, jobs::post_images::GenerateCachedImage, models::Post};
@@ -19,6 +24,134 @@ pub(crate) const STATIC_PATHS: [&str; 11] = [
 
 pub fn enabled() -> bool {
     !crate::preview::copy_preview::enabled() && laravel::config().section::<ImageConfig>().enabled
+}
+
+pub fn reconciler_enabled() -> bool {
+    !crate::preview::copy_preview::enabled() && laravel::config().section::<ImageConfig>().reconcile
+}
+
+pub(crate) async fn request(id: i64) -> laravel::Result<()> {
+    let now = laravel::now().timestamp().as_second();
+    db::table("rust_post_image_requests")
+        .upsert(
+            values! { post_id: id, generation: 1_i64, completed_generation: 0_i64, available_at: now },
+            ["post_id"],
+            values! { generation: col("rust_post_image_requests.generation") + 1_i64 },
+        )
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn reconcile_pending(service: Inject<OgImage>) -> laravel::Result<()> {
+    if !enabled() || !reconciler_enabled() {
+        return Ok(());
+    }
+    let now = laravel::now().timestamp().as_second();
+    let pending = db::table("rust_post_image_requests")
+        .use_write_connection()
+        .filter(col("post_id").gt(0_i64))
+        .filter(col("generation").gt(col("completed_generation")))
+        .filter(col("available_at").le(now));
+    let Some((id, generation)) = pending
+        .order_by(col("available_at").asc())
+        .order_by(col("post_id").asc())
+        .select(["post_id", "generation"])
+        .first::<(i64, i64)>()
+        .await?
+    else {
+        return Ok(());
+    };
+
+    // Row zero is a shared capture lease and cooldown, independent of the cache driver.
+    db::table("rust_post_image_requests")
+        .upsert(
+            values! { post_id: 0_i64, generation: 0_i64, completed_generation: 0_i64, available_at: now },
+            ["post_id"],
+            values! { post_id: 0_i64 },
+        )
+        .await?;
+    let owner = laravel::str::uuid().to_string();
+    let lease = db::table("rust_post_image_requests").filter(col("post_id").eq(0_i64));
+    if lease
+        .clone()
+        .filter(col("available_at").le(now))
+        .update(values! { available_at: now + 140, owner: &owner })
+        .await?
+        == 0
+    {
+        return Ok(());
+    }
+
+    let result = laravel::task::timeout(120.seconds(), generate_post(&service, id)).await;
+    let result = match result {
+        Ok(result) => result,
+        Err(error) => Err(spatie_og_image::Error::Framework(error)),
+    };
+    let now = laravel::now().timestamp().as_second();
+    let delay = match &result {
+        Err(spatie_og_image::Error::RetryAfter(delay)) => delay.as_secs().max(20) as i64,
+        _ => 20,
+    };
+    let retry_at = if matches!(&result, Err(spatie_og_image::Error::RetryAfter(_))) {
+        now + delay
+    } else {
+        now + 300
+    };
+    let mut updates = values! { available_at: retry_at };
+    if result.is_ok() {
+        updates = values! { completed_generation: generation, available_at: now };
+    }
+    db::transaction(async move |_| {
+        if lease
+            .filter(col("owner").eq(owner))
+            .update(values! { available_at: now + delay, owner: None::<String> })
+            .await?
+            == 0
+        {
+            return Ok(());
+        }
+        db::table("rust_post_image_requests")
+            .filter(col("post_id").eq(id))
+            .update(updates)
+            .await?;
+        Ok(())
+    })
+    .await?;
+    match result {
+        Ok(()) | Err(spatie_og_image::Error::RetryAfter(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn generate_post(service: &OgImage, id: i64) -> Result<(), spatie_og_image::Error> {
+    let Some(post) = Post::query().use_write_connection().find(id).await? else {
+        return Ok(());
+    };
+    if post.archived {
+        return Ok(());
+    }
+    let tags = crate::http::handlers::topics::for_posts(&[id])
+        .await?
+        .remove(&id)
+        .unwrap_or_default();
+    let template = template(&post, &tags)?;
+    if template.is_empty() {
+        return Ok(());
+    }
+    let url = format!(
+        "{}{}",
+        laravel::config().app.url.trim_end_matches('/'),
+        post.path()
+    );
+    let html = format!("<!doctype html><html><head></head><body>{template}</body></html>");
+    let image = service
+        .prepare(&url, &html, None)
+        .await?
+        .image
+        .ok_or_else(|| spatie_og_image::Error::Invalid("Post has no OG template".into()))?;
+    service.generate(&image.filename).await?;
+    crate::services::publication::invalidate().await?;
+    Ok(())
 }
 
 pub fn command_allowed(config: &laravel::config::Config, arguments: &[String]) -> bool {
