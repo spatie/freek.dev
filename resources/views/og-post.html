@@ -3,7 +3,7 @@
     <div style="position:absolute;top:0;left:0;right:0;height:20px;background:linear-gradient(90deg,#f87171 0%,#b91c1c 100%)"></div>
     <div style="position:absolute;top:88px;left:104px;right:104px">
         <p style="font-size:36px;font-weight:800;color:#000;text-transform:uppercase;letter-spacing:0.1em;margin:0 0 32px">FREEK.DEV</p>
-        <p style="font-size:72px;font-weight:800;color:#000;line-height:1.08;letter-spacing:-0.02em;margin:0">{{ title }}</p>
+        <p style="font-size:{% if title|length > 90 %}56{% else %}72{% endif %}px;font-weight:800;color:#000;line-height:1.08;letter-spacing:-0.02em;margin:0">{{ title }}</p>
     </div>
     <p style="position:absolute;bottom:80px;left:104px;font-size:28px;font-weight:600;color:#9ca3af;text-transform:uppercase;letter-spacing:0.1em;margin:0">LARAVEL / PHP / AI</p>
 </div>

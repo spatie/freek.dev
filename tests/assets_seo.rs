@@ -221,6 +221,42 @@ async fn post_titles_with_blade_syntax_are_rendered_as_text() {
 }
 
 #[tokio::test]
+async fn og_previews_reduce_long_titles_without_shrinking_regular_titles() {
+    let app = app().await;
+    for (index, (title, size)) in [
+        (
+            "Introducing Inertia UI Notifications: Toasts, a notification center, and preferences for Laravel and Inertia.js",
+            "56px",
+        ),
+        (
+            "Bypassing iOS Safari's 60 FPS Limit to Build Web Applications That Feel Native",
+            "72px",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let post = post(&app, index as i64 + 1, title, None).await;
+        let response = app.get(format!("{}?ogimage", post.path())).await;
+        response.assert_ok();
+        let html = Html::parse_document(&response.text());
+        let selector = Selector::parse("p").unwrap();
+        let heading = html
+            .select(&selector)
+            .find(|element| element.text().collect::<String>() == title)
+            .expect("The complete title must be present in the image preview");
+        assert!(
+            heading
+                .value()
+                .attr("style")
+                .unwrap()
+                .contains(&format!("font-size:{size};")),
+            "Unexpected OG title size for {title}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn object_storage_redirects_are_cacheable_and_reject_disk_traversal() {
     let app = app::testing::configure()
         .unwrap()
