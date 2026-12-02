@@ -1362,6 +1362,53 @@ async fn demo_uses_ten_post_pages_not_homepage_page_size() {
 }
 
 #[tokio::test]
+async fn post_navigation_uses_nearest_visible_dates_and_omits_undated_links() {
+    let app = app().await;
+    app.scope(async || {
+        for (id, date) in [(5_i64, "2026-01-15T10:00:00"), (6, "2026-05-01T10:00:00")] {
+            create!(Post {
+                id,
+                title: format!("Navigation post {id}"),
+                slug: format!("navigation-{id}"),
+                published: true,
+                archived: false,
+                original_content: true,
+                publish_date: date.parse::<laravel::time::civil::DateTime>()?,
+                preview_secret: "navigation-fixture",
+            })
+            .await?;
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+
+    let page = app.get("/2-article-2").await;
+    page.assert_ok();
+    let html = scraper::Html::parse_document(&page.text());
+    let selector = scraper::Selector::parse("nav[aria-label='Post navigation'] a").unwrap();
+    let links: Vec<_> = html
+        .select(&selector)
+        .map(|link| link.value().attr("href").unwrap())
+        .collect();
+    assert_eq!(links, ["/5-navigation-5", "/6-navigation-6"]);
+
+    app.scope(async || {
+        Post::query()
+            .filter(Post::id.eq(2))
+            .update()
+            .publish_date(None::<laravel::time::civil::DateTime>)
+            .await
+    })
+    .await
+    .unwrap();
+    app.get("/2-article-2")
+        .await
+        .assert_ok()
+        .assert_dont_see_html("aria-label=\"Post navigation\"");
+}
+
+#[tokio::test]
 async fn post_id_routes_preserve_old_slug_behavior_and_private_previews() {
     let app = app().await;
     app.get("/1-an-old-slug")

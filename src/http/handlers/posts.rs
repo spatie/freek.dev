@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use laravel::http::{IntoResponse, Query, Request, Response, StatusCode};
 use laravel::prelude::OrAbort;
 use laravel::routing::Params;
+use laravel::task;
 use laravel::view::{data, view};
 use serde::Serialize;
 
@@ -213,21 +214,18 @@ pub async fn index(Query(query): Query<Listing>, request: Request) -> laravel::R
         .await?;
     let has_more = posts.len() > page_size as usize;
     posts.truncate(page_size as usize);
-    let posts = articles(posts).await?;
-    let top_topics = if request.path() == "/" && page == 1 {
-        topics::top().await?
-    } else {
-        Vec::new()
+    let sidebar = async {
+        if request.path() == "/" && page == 1 {
+            task::try_join!(topics::top(), crate::services::popular::posts(8))
+        } else {
+            Ok((Vec::new(), Vec::new()))
+        }
     };
-    let popular_posts: Vec<_> = if request.path() == "/" && page == 1 {
-        crate::services::popular::posts(8)
-            .await?
-            .into_iter()
-            .map(|post| serde_json::json!({"title":post.title,"path":post.path()}))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let (posts, (top_topics, popular_posts)) = task::try_join!(articles(posts), sidebar)?;
+    let popular_posts: Vec<_> = popular_posts
+        .into_iter()
+        .map(|post| serde_json::json!({"title":post.title,"path":post.path()}))
+        .collect();
     Ok(Response::new(
         view(
             "blog::home",
@@ -272,55 +270,77 @@ async fn render(post: Post) -> laravel::Result<Response> {
     if crate::preview::copy_preview::enabled() && !post.published {
         return Ok(StatusCode::NOT_FOUND.into_response());
     }
-    let related_ids: Vec<_> = post
-        .related_post_ids
-        .as_ref()
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-        .take(5)
-        .filter_map(serde_json::Value::as_i64)
-        .collect();
-    let mut keep_reading = if related_ids.is_empty() {
-        Vec::new()
-    } else {
-        let mut related = Post::query()
-            .filter(Post::id.is_in(&related_ids))
-            .filter(Post::published.eq(true))
-            .filter(Post::archived.eq(false))
-            .get()
-            .await?;
-        related.sort_by_key(|post| related_ids.iter().position(|id| *id == post.id));
-        related
-    };
-    keep_reading.extend(
-        crate::services::popular::posts(5)
-            .await?
+    let keep_reading = async {
+        let related_ids: Vec<_> = post
+            .related_post_ids
+            .as_ref()
+            .and_then(serde_json::Value::as_array)
             .into_iter()
-            .filter(|popular| popular.id != post.id && !related_ids.contains(&popular.id)),
-    );
-    keep_reading.truncate(5);
-    let keep_reading = articles(keep_reading).await?;
-    let (previous, next) = if let Some(date) = post.publish_date {
-        let previous = Post::query()
-            .filter(Post::published.eq(true))
-            .filter(Post::archived.eq(false))
-            .filter(Post::publish_date.lt(date))
-            .order_by(Post::publish_date.desc())
-            .first()
-            .await?;
-        let next = Post::query()
-            .filter(Post::published.eq(true))
-            .filter(Post::archived.eq(false))
-            .filter(Post::publish_date.gt(date))
-            .order_by(Post::publish_date.asc())
-            .first()
-            .await?;
-        let link = |post: Post| serde_json::json!({"title": post.title, "path": post.path()});
-        (previous.map(link), next.map(link))
-    } else {
-        (None, None)
+            .flatten()
+            .take(5)
+            .filter_map(serde_json::Value::as_i64)
+            .collect();
+        let mut keep_reading = if related_ids.is_empty() {
+            Vec::new()
+        } else {
+            let mut related = Post::query()
+                .filter(Post::id.is_in(&related_ids))
+                .filter(Post::published.eq(true))
+                .filter(Post::archived.eq(false))
+                .get()
+                .await?;
+            related.sort_by_key(|post| related_ids.iter().position(|id| *id == post.id));
+            related
+        };
+        keep_reading.extend(
+            crate::services::popular::posts(5)
+                .await?
+                .into_iter()
+                .filter(|popular| popular.id != post.id && !related_ids.contains(&popular.id)),
+        );
+        keep_reading.truncate(5);
+        articles(keep_reading).await
     };
+    let navigation = async {
+        let Some(date) = post.publish_date else {
+            return Ok::<_, laravel::Error>((None, None));
+        };
+        let (previous, next) = task::try_join!(
+            Post::query()
+                .filter(Post::published.eq(true))
+                .filter(Post::archived.eq(false))
+                .filter(Post::publish_date.lt(date))
+                .order_by(Post::publish_date.desc())
+                .first(),
+            Post::query()
+                .filter(Post::published.eq(true))
+                .filter(Post::archived.eq(false))
+                .filter(Post::publish_date.gt(date))
+                .order_by(Post::publish_date.asc())
+                .first(),
+        )?;
+        let link = |post: Post| serde_json::json!({"title": post.title, "path": post.path()});
+        Ok((previous.map(link), next.map(link)))
+    };
+    let submitter = async {
+        let submitter = if let Some(id) = post.submitted_by_user_id {
+            User::query().find(id).await?.map(|user| Submitter {
+                name: user.name,
+                twitter_handle: user.twitter_handle,
+            })
+        } else {
+            None
+        };
+        Ok::<_, laravel::Error>(submitter)
+    };
+    let post_ids = [post.id];
+    let (keep_reading, (previous, next), mut tags, submitter) = task::try_join!(
+        keep_reading,
+        navigation,
+        topics::for_posts(&post_ids),
+        submitter,
+    )?;
+    let tags = tags.remove(&post.id).unwrap_or_default();
     let canonical_path = if post.id == 3006 {
         "/uses".into()
     } else {
@@ -343,22 +363,10 @@ async fn render(post: Post) -> laravel::Result<Response> {
     };
     let archived = post.archived;
     let published = post.published;
-    let tags = topics::for_posts(&[post.id])
-        .await?
-        .remove(&post.id)
-        .unwrap_or_default();
     let og_template = if crate::preview::copy_preview::enabled() {
         String::new()
     } else {
         crate::services::post_images::template(&post, &tags)?
-    };
-    let submitter = if let Some(id) = post.submitted_by_user_id {
-        User::query().find(id).await?.map(|user| Submitter {
-            name: user.name,
-            twitter_handle: user.twitter_handle,
-        })
-    } else {
-        None
     };
     let article = Article::new(post, tags, submitter, true)?;
     let share_url = format!(
