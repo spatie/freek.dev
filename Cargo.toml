@@ -41,11 +41,11 @@ spatie-crawler = "=0.2.2"
 spatie-laravel-og-image = "=0.1.0"
 spatie-laravel-health = "=0.1.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
-flareapp = { version = "=0.2.0", default-features = false, features = ["ureq", "backtrace", "macros", "dotenv", "tracing", "axum", "host-details"] }
-tracing-subscriber = { version = "0.3", features = ["registry"] }
+flareapp = { version = "=0.3.1", default-features = false, features = ["ureq", "backtrace", "macros", "dotenv", "laravel", "host-details"] }
 
 [dev-dependencies]
 wiremock = "0.6"
+tracing-subscriber = { version = "0.3", features = ["registry"] }
 
 [profile.dev]
 debug = 0

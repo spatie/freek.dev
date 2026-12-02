@@ -1,5 +1,4 @@
 use laravel::{Application, foundation::ApplicationBuilder};
-use tracing_subscriber::Layer;
 
 #[cfg(feature = "fixtures")]
 use crate::preview::{copy_index, fixture_index, fixture_reopen, fixtures};
@@ -30,19 +29,13 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
     let builder = Application::configure()
         .with_config(crate::config::configure)
         .booted(|app| async move { copy_preview::validate(app.config()) })
-        .with_logging(|logging, _| {
-            // No log breadcrumbs, SQL events, request bodies or user scopes are collected.
-            logging.layer(
-                flareapp::tracing::layer()
-                    .breadcrumbs(None)
-                    .span_events(None)
-                    .with_filter(tracing_subscriber::filter::filter_fn(|metadata| {
-                        metadata.is_span()
-                    })),
-            );
-        })
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_providers(move |providers| {
+            providers.add(flareapp::laravel::provider(
+                flareapp::config!()
+                    .service_name("freek-dev-rust")
+                    .censor_client_ips(true),
+            ));
             providers.add(spatie_translatable::service_provider());
             providers.add(spatie_suspicious_login::service_provider());
             providers.add(spatie_mailcoach_sdk::service_provider());
@@ -96,14 +89,6 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
             views.namespace("blog", laravel::embed!("resources/views"));
         })
         .with_errors(|errors, _| {
-            // Laravel catches panics too; a second SDK panic hook would report them twice.
-            errors.report_all(|error| {
-                let boxed: Box<dyn std::error::Error + Send + Sync> = error.clone().into();
-                flareapp::report_error_with(boxed.as_ref(), |report| {
-                    report.set_exception_class(error.type_name());
-                    report.set_handled(false);
-                });
-            });
             errors.respond(|response, _, request| {
                 let code = response.status().as_u16();
                 if request.expects_json() || !matches!(code, 404 | 500 | 503) {

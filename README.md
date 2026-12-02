@@ -64,9 +64,9 @@ OG capture, social posting and AI tagging default to off through `BLOG_OG_CAPTUR
 
 ### Flare
 
-`flareapp =0.2.0` starts once in synchronous `main`, with its guard retained until shutdown. Laravel's error reporter forwards framework failures and caught panics. The separate SDK panic hook is disabled to avoid duplicate reports. Release builds retain limited debug information.
+`flareapp =0.3.1` uses the official `laravel` feature and provider in `src/app.rs`. It reports failed requests, jobs, scheduled tasks and workflows, and handled errors passed to `laravel::report()`. The provider owns the client lifecycle and avoids duplicate panic reports. It does not start a client or register reporting hooks in the testing environment.
 
-Configure `FLARE_KEY` securely and set `FLARE_ENVIRONMENT`. Trace sampling, log/SQL breadcrumbs and request/user collection stay off. Host metadata is enabled and client IP censorship is on. Error text and stack traces still leave the application, so they must not contain secrets.
+Configure `FLARE_KEY` securely, `FLARE_TRACES_SAMPLE_RATE=0.1`, `FLARE_SEND_LOGS=info` and `RUST_LIB_BACKTRACE=1`. `APP_ENV` supplies the environment unless `FLARE_ENVIRONMENT` overrides it. Release builds retain limited debug information for file and line numbers. Host metadata is enabled and client IP censorship stays on. The provider redacts sensitive request fields, but error text, logs and traces still leave the application, so they must not contain secrets.
 
 The guarded `flare:test-isolated` fixture command sends one fixed error only in the isolated copy environment. It requires separate authorization. A drained queue or tracking UUID is not proof of dashboard ingestion; verify the HTTP acceptance and dashboard separately.
 

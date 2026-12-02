@@ -1,10 +1,4 @@
 fn main() -> std::process::ExitCode {
-    let _flare = flareapp::init(
-        flareapp::config!()
-            .service_name("freek-dev-rust")
-            .censor_client_ips(true)
-            .traces_sample_rate(0.0),
-    );
     match app::configure() {
         Ok(builder) => match builder.try_create() {
             Ok(application) => {

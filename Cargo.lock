@@ -1407,14 +1407,15 @@ dependencies = [
 
 [[package]]
 name = "flareapp"
-version = "0.2.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06754ce4ae4aeaaa389ee9e5b4831f09e88b64f4b7b8261724fca724e9830ff3"
+checksum = "d22dbd92a84c2d3d287bc911029bbdf9da43c7b6fbfc5114fb4c11f3be056d14"
 dependencies = [
  "flareapp-backtrace",
  "flareapp-core",
+ "flareapp-laravel",
  "flareapp-macros",
- "flareapp-tower",
+ "flareapp-opentelemetry",
  "flareapp-tracing",
  "serde_json",
  "ureq",
@@ -1422,9 +1423,9 @@ dependencies = [
 
 [[package]]
 name = "flareapp-backtrace"
-version = "0.2.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b42bd2937a69cdeb2fa680443e3dff3612881becb46a5a8513a369b68d3273ac"
+checksum = "9a9ab0a883c07950b77de06da97846db1c421ef847cc14a885750b2dd641a52c"
 dependencies = [
  "backtrace",
  "debugid",
@@ -1435,9 +1436,9 @@ dependencies = [
 
 [[package]]
 name = "flareapp-core"
-version = "0.2.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8969a5a690d0010d4f424749b970ad4bb524bba3fced8fba300344b193c146a"
+checksum = "605dc2434792e7b0c013b861e357548fd9d77e0af320a6ebd7b45829f75faa8d"
 dependencies = [
  "dotenvy",
  "fastrand",
@@ -1453,10 +1454,32 @@ dependencies = [
 ]
 
 [[package]]
-name = "flareapp-macros"
-version = "0.2.0"
+name = "flareapp-laravel"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e3178574d8286579706bce8a972c99b30231af935218ea968758aa2f30a7117"
+checksum = "95ca3f2f4cf850ca271c919c94a09e56a1c9ff0f29fa89601e9ae55717ad6edb"
+dependencies = [
+ "backtrace",
+ "flareapp-backtrace",
+ "flareapp-core",
+ "flareapp-opentelemetry",
+ "flareapp-otlp",
+ "flareapp-tracing",
+ "flareapp-web",
+ "laravel-rust",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "serde_json",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "flareapp-macros"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85635f392068e8c0d0053f3f42f47034cfe068228c80b2f9aee66ac8dd7397fc"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1464,10 +1487,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "flareapp-otlp"
-version = "0.2.0"
+name = "flareapp-opentelemetry"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e33738c19180911a0332ef9042f0889256dde36078a530a2f9458ad375e2e878"
+checksum = "6ffc973f170e9e503c8e8c3c75b1311b616f6101df2f98eeba892b438392dc55"
+dependencies = [
+ "flareapp-core",
+ "flareapp-otlp",
+ "opentelemetry",
+ "opentelemetry_sdk",
+]
+
+[[package]]
+name = "flareapp-otlp"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "96af80ca5d42e160a17a9ce6369c933b430c0643ee8a758328cabf52d28f26fd"
 dependencies = [
  "fastrand",
  "opentelemetry-proto",
@@ -1477,26 +1512,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "flareapp-tower"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f3c409114ddaa82cded39837503849cc34ed4022c63f4c04c01465f190dae52"
-dependencies = [
- "axum",
- "flareapp-core",
- "flareapp-web",
- "http",
- "pin-project-lite",
- "tower-layer",
- "tower-service",
- "tracing",
-]
-
-[[package]]
 name = "flareapp-tracing"
-version = "0.2.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f26b4e879a665917f8f64256c2b85cda2f3c01f3bada419552249cd66d235842"
+checksum = "1445207fb0a634d88fd064d5fec420dd9f7e91eb00dac1e5f68369ed72602968"
 dependencies = [
  "fastrand",
  "flareapp-core",
@@ -1507,9 +1526,9 @@ dependencies = [
 
 [[package]]
 name = "flareapp-web"
-version = "0.2.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4f43874793db59d1c2ded98557329c8bd28c6f30b66195aa35a4104ce790755"
+checksum = "050f52243bf3bc9ab8ec0db8069e62d5f56bcc61da5595b7191abad8edf712ff"
 dependencies = [
  "flareapp-core",
  "flareapp-otlp",
@@ -2659,6 +2678,9 @@ dependencies = [
  "laravel-vite-rust",
  "log",
  "minijinja",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
  "percent-encoding",
  "regex",
  "rustls",
@@ -2677,6 +2699,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-log",
+ "tracing-opentelemetry",
  "tracing-subscriber",
  "ulid",
  "url",
@@ -2786,6 +2809,8 @@ dependencies = [
  "jiff 1.0.3",
  "laravel-rust-macros",
  "log",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "pluralizer",
  "regex",
  "rustls",
@@ -2796,6 +2821,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "tracing-opentelemetry",
  "tracing-subscriber",
  "ulid",
  "url",
@@ -3827,6 +3853,37 @@ dependencies = [
  "js-sys",
  "pin-project-lite",
  "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "opentelemetry-http"
+version = "0.33.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "302249bd8ee804789faaa7b5b2cbf79bc61cb864714079c644e3828af5b7e811"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "http",
+ "opentelemetry",
+ "reqwest 0.13.5",
+]
+
+[[package]]
+name = "opentelemetry-otlp"
+version = "0.33.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0756af24841e367128ef31c831999937b8b5c5197d47914590d8f4e2e88c2e1a"
+dependencies = [
+ "http",
+ "httpdate",
+ "opentelemetry",
+ "opentelemetry-http",
+ "opentelemetry-proto",
+ "opentelemetry_sdk",
+ "prost",
+ "reqwest 0.13.5",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4531,6 +4588,7 @@ checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
 dependencies = [
  "base64 0.23.1",
  "bytes",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "http",
@@ -6223,6 +6281,20 @@ dependencies = [
  "log",
  "once_cell",
  "tracing-core",
+]
+
+[[package]]
+name = "tracing-opentelemetry"
+version = "0.34.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a904802a1b902f43638b677ff2a650847e3b4404101b6c586d648e8c1e3e8fe"
+dependencies = [
+ "js-sys",
+ "opentelemetry",
+ "tracing",
+ "tracing-core",
+ "tracing-subscriber",
+ "web-time",
 ]
 
 [[package]]
