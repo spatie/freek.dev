@@ -1,7 +1,5 @@
 use laravel::config::{Config, Env};
 
-use crate::http::middleware::redirects;
-
 #[derive(Clone, Default)]
 pub(crate) struct CrawlConfig {
     pub allow_private_networks: bool,
@@ -11,6 +9,11 @@ pub(crate) struct CrawlConfig {
 #[derive(Clone, Debug)]
 pub struct NewsletterConfig {
     pub email_list_uuid: String,
+}
+
+#[derive(Clone)]
+pub struct UtmConfig {
+    pub tracked_domains: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -69,10 +72,14 @@ pub fn configure(config: &mut Config, env: &Env) {
             .unwrap_or(false),
         use_php_index: env.get("SITE_SEARCH_USE_PHP_INDEX").unwrap_or(false),
     });
-    config.set(redirects::LegacyAssets {
-        origin: env
-            .get::<String>("OBJECT_STORAGE_URL")
-            .filter(|value| !value.is_empty()),
+    config.set(UtmConfig {
+        tracked_domains: env
+            .get::<String>("UTM_TRACKED_DOMAINS")
+            .unwrap_or_else(|| concat!("oh", "dear", ".app").into())
+            .split(',')
+            .map(|domain| domain.trim().to_ascii_lowercase())
+            .filter(|domain| !domain.is_empty())
+            .collect(),
     });
     config.set(spatie_site_search::Config {
         register_crawl_command: false,

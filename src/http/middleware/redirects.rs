@@ -9,13 +9,15 @@ use crate::models::Post;
 #[derive(Clone, Default)]
 pub(crate) struct LegacyAssets {
     pub origin: Option<String>,
+    pub enabled: bool,
+    pub bucket_configured: bool,
 }
 
 impl Middleware for LegacyAssets {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        let Some(origin) = &self.origin else {
+        if !self.enabled {
             return Ok(next.run(request).await);
-        };
+        }
         let path = request.path();
         if ![
             "/uploads/",
@@ -39,6 +41,23 @@ impl Middleware for LegacyAssets {
         {
             return Err(laravel::abort(404));
         }
+        if self.bucket_configured && (self.origin.is_none() || path.starts_with("/fonts/")) {
+            let (segment, path) = path
+                .trim_start_matches('/')
+                .split_once('/')
+                .unwrap_or_default();
+            let disk = crate::services::assets::DISKS
+                .iter()
+                .find_map(|(disk, prefix)| (*prefix == segment).then_some(*disk))
+                .ok_or_else(|| laravel::abort(404))?;
+            let path = percent_encoding::percent_decode_str(path).decode_utf8()?;
+            return crate::services::assets::disk(disk)?.response(&path);
+        }
+        let Some(origin) = &self.origin else {
+            return Err(laravel::Error::msg(
+                "Object storage needs a bucket or public URL",
+            ));
+        };
         let base = url::Url::parse(origin)?;
         if base.scheme() != "https" && !matches!(base.host_str(), Some("127.0.0.1" | "localhost"))
             || !base.username().is_empty()

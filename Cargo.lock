@@ -2206,6 +2206,7 @@ dependencies = [
  "html-escape 0.2.15",
  "image",
  "laravel-rust",
+ "percent-encoding",
  "regex",
  "scraper 0.24.0",
  "serde",

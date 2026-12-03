@@ -75,10 +75,10 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
         })
         .with_middleware(|middleware, config| {
             middleware.prepend(crate::http::middleware::response_cache::CacheForCloudflare);
+            middleware.prepend(config.section::<redirects::LegacyAssets>().clone());
             if config.section::<copy_preview::CopyPreview>().enabled {
-                middleware.append(copy_preview::ReadOnlyCopy);
+                middleware.prepend(copy_preview::ReadOnlyCopy);
             }
-            middleware.append(config.section::<redirects::LegacyAssets>().clone());
             middleware.append(redirects::LegacyRedirects);
             middleware.append(PublicPresentation);
             middleware.web(|web| {
