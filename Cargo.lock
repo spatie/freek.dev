@@ -2223,7 +2223,6 @@ dependencies = [
  "spatie-laravel-markdown",
  "spatie-laravel-missing-page-redirector",
  "spatie-laravel-og-image",
- "spatie-laravel-responsecache",
  "spatie-laravel-schedule-monitor",
  "spatie-laravel-site-search",
  "spatie-laravel-suspicious-login",
@@ -6290,27 +6289,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fa86eaade86685bc9b53d2dfc3e410fb432472ff3e8243b18e0fbe0187dba2be"
 dependencies = [
  "laravel-rust",
-]
-
-[[package]]
-name = "spatie-laravel-responsecache"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b57cdf2ed619fe4a0f4740be51cb9d175f085da0cf39acacaa5477afd4d4ad8"
-dependencies = [
- "axum",
- "clap",
- "futures-util",
- "http",
- "http-body-util",
- "laravel-rust",
- "laravel-rust-http",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "spatie-laravel-package-tools",
- "url",
- "uuid",
 ]
 
 [[package]]

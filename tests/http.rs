@@ -2236,7 +2236,7 @@ async fn verification_resend_requires_authentication_and_skips_verified_users() 
 }
 
 #[tokio::test]
-async fn public_html_and_xml_cache_require_invalidation_and_isolate_header_variants() {
+async fn public_html_and_xml_always_render_current_content_without_database_response_caching() {
     let app = app().await;
     for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
         let response = app.get(path).await;
@@ -2258,18 +2258,23 @@ async fn public_html_and_xml_cache_require_invalidation_and_isolate_header_varia
         "x-amzn-trace-id",
         "traceparent",
         "tracestate",
+        "cf-connecting-ip",
+        "x-forwarded-for",
+        "user-agent",
+        "referer",
+        "accept-language",
     ] {
         app.get("/")
             .header(name, "different-delivery-id")
             .await
-            .assert_see("Older original")
-            .assert_dont_see("Changed title");
+            .assert_see("Changed title")
+            .assert_dont_see("Older original");
     }
     for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
         app.get(path)
             .await
-            .assert_see("Older original")
-            .assert_dont_see("Changed title");
+            .assert_see("Changed title")
+            .assert_dont_see("Older original");
     }
     app.get("/")
         .header("accept", "application/json")
@@ -2301,25 +2306,67 @@ async fn public_html_and_xml_cache_require_invalidation_and_isolate_header_varia
     app.get("/")
         .header("accept", "application/json")
         .await
-        .assert_see("Changed title")
-        .assert_dont_see("Latest title");
+        .assert_see("Latest title")
+        .assert_dont_see("Changed title");
     app.get("/")
         .await
-        .assert_see("Older original")
-        .assert_dont_see("Latest title");
-    app.scope(async || {
-        spatie_responsecache::ResponseCache::new("database", "blog")
-            .clear()
-            .await
-    })
-    .await
-    .unwrap();
+        .assert_see("Latest title")
+        .assert_dont_see("Older original");
     for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
         app.get(path)
             .await
             .assert_see("Latest title")
             .assert_dont_see("Older original");
     }
+    assert_eq!(
+        app.scope(async || laravel::db::table("rust_cache").count().await)
+            .await
+            .unwrap(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn public_pages_and_feeds_do_not_store_arbitrary_query_variants() {
+    let app = app().await;
+    for path in ["/?page=1", "/originals?page=1", "/feed"] {
+        app.get(path).await.assert_ok().assert_see("Older original");
+    }
+    let rows = app
+        .scope(async || laravel::db::table("rust_cache").count().await)
+        .await
+        .unwrap();
+    app.scope(async || {
+        Post::query()
+            .filter(Post::id.eq(1))
+            .update()
+            .title("Uncached query result")
+            .await
+    })
+    .await
+    .unwrap();
+    for path in [
+        "/?random=unique",
+        "/?page=01",
+        "/?page=0",
+        "/?page=1&tracking=unique",
+        "/originals?tracking=unique",
+        "/feed?tracking=unique",
+    ] {
+        app.get(path)
+            .await
+            .assert_ok()
+            .assert_see("Uncached query result");
+    }
+    for path in ["/?page=1", "/originals?page=1", "/feed"] {
+        app.get(path).await.assert_see("Uncached query result");
+    }
+    assert_eq!(
+        app.scope(async || laravel::db::table("rust_cache").count().await)
+            .await
+            .unwrap(),
+        rows
+    );
 }
 
 #[tokio::test]

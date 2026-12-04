@@ -142,9 +142,6 @@ async fn refresh_ranking() -> laravel::Result<()> {
         laravel::cache::store("database")?
             .put(CACHE_KEY, order, 1.day())
             .await?;
-        spatie_responsecache::ResponseCache::new("database", "blog")
-            .clear()
-            .await?;
     }
     crate::jobs::edge_cache::request().await?;
     laravel::cache::store("database")?

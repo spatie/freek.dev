@@ -384,8 +384,8 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
             app.get(path)
                 .await
-                .assert_see("MySQL fixture")
-                .assert_dont_see(title);
+                .assert_see(title)
+                .assert_dont_see("MySQL fixture");
         }
         for (name, value) in [
             ("cookie", "fixture=synthetic"),
@@ -409,15 +409,8 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
     app.get("/")
         .header("accept", "application/json")
         .await
-        .assert_see("MySQL changed title")
-        .assert_dont_see("MySQL latest title");
-    app.scope(async || {
-        spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
-            .clear()
-            .await
-    })
-    .await
-    .unwrap();
+        .assert_see("MySQL latest title")
+        .assert_dont_see("MySQL changed title");
     for path in ["/", "/feed", "/feed/php", "/feed/originals"] {
         app.get(path)
             .await
@@ -429,9 +422,6 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
             .filter(Post::id.eq(1))
             .update()
             .title("MySQL fixture")
-            .await?;
-        spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
-            .clear()
             .await
     })
     .await
@@ -448,13 +438,6 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
             Ok::<_,laravel::Error>(())
         }).await.unwrap();
     }
-    app.scope(async || {
-        spatie_responsecache::ResponseCache::new(&laravel::config().cache.default, "blog")
-            .clear()
-            .await
-    })
-    .await
-    .unwrap();
     let feed = app.get("/feed").await;
     feed.assert_ok();
     let xml = feed.text();
@@ -773,7 +756,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         let monitor =
             laravel::container::resolve::<spatie_schedule_monitor::ScheduleMonitor>().await?;
         assert_eq!(monitor.tasks().await?.len(), 5);
-        let logs = monitor.logs("responsecache:clear").await?;
+        let logs = monitor.logs("edge-cache:purge").await?;
         assert_eq!(
             logs.iter().map(|log| log.kind.as_str()).collect::<Vec<_>>(),
             ["starting", "finished"]
@@ -781,7 +764,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         assert_eq!(
             laravel::db::table("rust_jobs").count().await?,
             0,
-            "successful scheduled clear does not require a queued edge purge"
+            "successful scheduled edge invalidation does not require a queue"
         );
         assert_eq!(
             laravel::db::table("monitored_scheduled_tasks")

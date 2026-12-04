@@ -1,5 +1,4 @@
 pub mod backup_assets;
-pub mod clear_response_cache;
 pub mod crawl_site_search;
 pub mod embeddings;
 pub mod generate_newsletter;
@@ -7,6 +6,7 @@ pub mod migrate_post_images;
 pub mod preheat_og_images;
 pub mod prune;
 pub mod publish_scheduled_posts;
+pub mod purge_edge_cache;
 pub mod refresh_popular_posts;
 pub mod repair_oh_dear_seo;
 pub mod review_post_tags;
@@ -14,17 +14,14 @@ pub mod rewrite_asset_urls;
 pub mod sync_newsletter_campaigns;
 pub mod update_tweet_permalinks;
 
-use laravel::{event::Event, foundation::ApplicationBuilder, schedule::TaskResult};
+use laravel::foundation::ApplicationBuilder;
 use spatie_schedule_monitor::{MonitoredTask, ScheduleMonitor};
-
-use crate::jobs::edge_cache::PurgeEdgeCache;
 
 pub fn install(builder: ApplicationBuilder) -> laravel::Result<ApplicationBuilder> {
     let crawl = MonitoredTask::new("site-search:crawl", "0 2 * * 1")?
         .timezone("Europe/Brussels")?
         .grace_minutes(10);
-    let clear =
-        MonitoredTask::new("responsecache:clear", "0 0 * * *")?.timezone("Europe/Brussels")?;
+    let clear = MonitoredTask::new("edge-cache:purge", "0 0 * * *")?.timezone("Europe/Brussels")?;
     let popular =
         MonitoredTask::new("popular-posts", "0 4,16 * * *")?.timezone("Europe/Brussels")?;
     let newsletter = MonitoredTask::new("newsletter:sync-campaigns", "0 * * * *")?
@@ -77,18 +74,11 @@ pub fn install(builder: ApplicationBuilder) -> laravel::Result<ApplicationBuilde
                     "site-search:crawl"
                 }))
                 .without_overlapping();
-            clear
-                .register(schedule.command("responsecache:clear"))
-                .on_success(purge_after_clear);
+            clear.register(schedule.command("edge-cache:purge"));
             popular.register(schedule.command("analytics:refresh-popular"));
             newsletter.register(schedule.command("newsletter:sync-campaigns"));
             publish
                 .register(schedule.command("blog:publish-scheduled-posts"))
                 .without_overlapping();
         }))
-}
-
-async fn purge_after_clear(_: Event<TaskResult>) -> laravel::Result<()> {
-    PurgeEdgeCache.dispatch_sync().await?;
-    Ok(())
 }

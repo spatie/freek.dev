@@ -1,33 +1,15 @@
-use laravel::{config::Config, routing::Routing};
+use laravel::routing::Routing;
 
-use crate::{
-    http::{
-        handlers::{feeds, newsletter, pages, post_images, posts, search, topics},
-        middleware::{post_image_metadata::PostImageMetadata, response_cache},
-    },
-    preview::copy_preview,
+use crate::http::{
+    handlers::{feeds, newsletter, pages, post_images, posts, search, topics},
+    middleware::post_image_metadata::PostImageMetadata,
 };
 
-pub fn register(routing: &mut Routing, config: &Config) {
-    let namespace = if config.section::<copy_preview::CopyPreview>().enabled {
-        "blog-readonly-copy"
-    } else {
-        "blog"
-    };
-    let cache = spatie_responsecache::ResponseCache::new("database", namespace)
-        .profile(response_cache::PublicBlog {
-            read_only: config.section::<copy_preview::CopyPreview>().enabled,
-        })
-        .hasher(response_cache::AllHeaders)
-        .lifetime(std::time::Duration::from_secs(604800));
+pub fn register(routing: &mut Routing) {
     routing.routes(move |route| {
-        route
-            .get("/", posts::index)
-            .middleware(cache.clone())
-            .middleware(PostImageMetadata);
+        route.get("/", posts::index).middleware(PostImageMetadata);
         route
             .get("/originals", posts::index)
-            .middleware(cache.clone())
             .middleware(PostImageMetadata);
         route
             .get("/search", search::show)
@@ -67,13 +49,9 @@ pub fn register(routing: &mut Routing, config: &Config) {
         route
             .get("/tags/{slug}", topics::show)
             .middleware(PostImageMetadata);
-        route.get("/feed", feeds::show).middleware(cache.clone());
-        route
-            .get("/feed/php", feeds::show)
-            .middleware(cache.clone());
-        route
-            .get("/feed/originals", feeds::show)
-            .middleware(cache.clone());
+        route.get("/feed", feeds::show);
+        route.get("/feed/php", feeds::show);
+        route.get("/feed/originals", feeds::show);
         route.get("/links", || async {
             laravel::http::Redirect::to("/community")
         });

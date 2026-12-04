@@ -74,7 +74,7 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
             });
         })
         .with_middleware(|middleware, config| {
-            middleware.prepend(crate::http::middleware::response_cache::CacheForCloudflare);
+            middleware.prepend(crate::http::middleware::edge_cache::CacheForCloudflare);
             if config.section::<copy_preview::CopyPreview>().enabled {
                 middleware.append(copy_preview::ReadOnlyCopy);
             }
@@ -100,7 +100,7 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
             commands.add::<console::sync_newsletter_campaigns::sync_campaigns>();
             commands.add::<console::generate_newsletter::generate>();
             commands.add::<console::refresh_popular_posts::refresh_command>();
-            commands.add::<console::clear_response_cache::clear>();
+            commands.add::<console::purge_edge_cache::purge>();
             commands.add::<console::publish_scheduled_posts::publish_scheduled>();
             commands.add::<console::preheat_og_images::preheat>();
             commands.add::<console::migrate_post_images::migrate>();
@@ -133,11 +133,11 @@ pub fn configure() -> laravel::Result<ApplicationBuilder> {
             auth.session::<laravel::model::Users<models::User>>()
                 .discover(env!("CARGO_CRATE_NAME"));
         })
-        .with_routing(|routing, config| {
+        .with_routing(|routing, _| {
             routing.health("/up");
             routing.web(routes::web::routes);
             routing.routes(routes::mcp::routes);
-            routes::public::register(routing, config);
+            routes::public::register(routing);
         });
     console::install(health_endpoint::install(builder))
 }

@@ -60,7 +60,7 @@ async fn publication_app(providers: bool, copy: bool) -> Application {
 }
 
 #[tokio::test]
-async fn publication_replaces_missing_and_future_dates_and_invalidates_only_blog_cache() {
+async fn publication_replaces_missing_and_future_dates_and_preserves_unrelated_cache() {
     use app::{models::Post, services::publication::publish_post};
     use laravel::{
         db::{self, values},
@@ -1323,7 +1323,7 @@ async fn newsletter_sync_follows_pages_skips_drafts_and_repeats_and_workers_purg
 }
 
 #[tokio::test]
-async fn newsletter_partial_upstream_failure_preserves_imports_and_invalidates_public_cache() {
+async fn newsletter_partial_upstream_failure_preserves_imports_and_requests_edge_invalidation() {
     use app::models::Post;
     use laravel::model::create;
     let server = MockServer::start().await;
@@ -1382,7 +1382,7 @@ async fn newsletter_partial_upstream_failure_preserves_imports_and_invalidates_p
     })
     .await
     .unwrap();
-    app.get("/").await.assert_see("Cached title");
+    app.get("/").await.assert_see("Changed title");
     app.command("newsletter:sync-campaigns")
         .await
         .assert_failed();
@@ -2167,7 +2167,7 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
         assert!(tasks.iter().all(|task| task.timezone == "Europe/Brussels"));
         for (name, cron, grace) in [
             ("site-search:crawl", "0 2 * * 1", 10),
-            ("responsecache:clear", "0 0 * * *", 5),
+            ("edge-cache:purge", "0 0 * * *", 5),
             ("popular-posts", "0 4,16 * * *", 5),
             ("newsletter:sync-campaigns", "0 * * * *", 10),
             ("blog:publish-scheduled-posts", "*/10 * * * *", 5),
@@ -2235,7 +2235,7 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
     app.get("/")
         .await
         .assert_ok()
-        .assert_dont_see("Scheduled cache fixture");
+        .assert_see("Scheduled cache fixture");
     app.travel_to(
         "2026-07-07T22:00:00Z"
             .parse::<laravel::time::Timestamp>()
@@ -2272,7 +2272,7 @@ async fn scheduled_cache_newsletter_and_popular_jobs_use_brussels_time() {
                 .count(),
             7
         );
-        let clear = monitor.logs("responsecache:clear").await?;
+        let clear = monitor.logs("edge-cache:purge").await?;
         assert_eq!(
             clear
                 .iter()

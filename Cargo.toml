@@ -26,7 +26,6 @@ spatie-laravel-translatable = "=0.1.0"
 spatie-laravel-feed = "=0.1.0"
 spatie-laravel-missing-page-redirector = "=0.1.0"
 spatie-laravel-site-search = { version = "=0.1.0", default-features = false, features = ["database-mysql", "database-sqlite"] }
-spatie-laravel-responsecache = "=0.1.0"
 spatie-laravel-suspicious-login = { version = "=0.1.0", default-features = false, features = ["mysql", "sqlite"] }
 spatie-laravel-honeypot = "=0.1.0"
 spatie-laravel-mailcoach-sdk = "=0.1.0"

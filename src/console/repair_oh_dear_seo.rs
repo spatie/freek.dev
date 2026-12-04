@@ -140,6 +140,6 @@ pub async fn repair(#[arg(long)] dry_run: bool, console: &mut Console) -> larave
         Ok(())
     })
     .await?;
-    console.info("SEO repair complete. Clear the response cache and purge the edge after reviewing the result.");
+    console.info("SEO repair complete. Run edge-cache:purge after reviewing the result.");
     Ok(())
 }

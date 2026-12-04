@@ -110,14 +110,7 @@ async fn publish_record(id: i64) -> laravel::Result<()> {
 }
 
 pub(crate) async fn invalidate() -> laravel::Result<()> {
-    edge_cache::request().await?;
-    db::after_commit(async || {
-        spatie_responsecache::ResponseCache::new("database", "blog")
-            .clear()
-            .await?;
-        Ok(())
-    })
-    .await
+    edge_cache::request().await
 }
 
 async fn render_post(post: &Post) -> laravel::Result<()> {
