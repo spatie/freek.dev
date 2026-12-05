@@ -60,5 +60,7 @@ opt-level = 1
 [profile.dev.package.laravel-rust-http]
 opt-level = 1
 
+# Keep cold release builds within Cloud's build-command time limit.
 [profile.release]
+opt-level = 1
 debug = "limited"

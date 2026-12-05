@@ -8,4 +8,4 @@ fi
 
 npm ci
 npm run build
-cargo build --release --locked --features fixtures --jobs 2
+cargo build --release --locked --features fixtures --jobs 4
