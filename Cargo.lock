@@ -6230,13 +6230,13 @@ dependencies = [
 
 [[package]]
 name = "spatie-laravel-markdown"
-version = "0.1.0"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4a8e1157bf8dbe3f30ad44f5961017fe0b3d2f3a0b61f9e16b552dbbad122c5"
+checksum = "81b057413c55eaf62e8ef563ed9f323d8ffbc989a9b3766e5f49277e23c58cfb"
 dependencies = [
  "ammonia",
  "hex",
- "html-escape 0.2.15",
+ "html-escape 0.3.1",
  "laravel-rust",
  "pulldown-cmark",
  "serde_yaml_ng",
