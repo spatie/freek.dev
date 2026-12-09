@@ -54,13 +54,16 @@ pub async fn register(
         ))
         .header("Add-Padding", "true")
         .timeout(5.seconds())
+        .ensure_successful()
         .send()
-        .await?;
-        if !response.successful() {
-            return Err(laravel::Error::msg(
+        .await
+        .map_err(|error| {
+            laravel::report(error);
+            InvalidInput::new().with(
+                "password",
                 "Password safety check unavailable. Please try again.",
-            ));
-        }
+            )
+        })?;
         if response
             .text()
             .lines()
@@ -83,10 +86,10 @@ pub async fn register(
             admin: false,
         })
         .await?;
-        verification.send_link(&user).await?;
+        super::auth::send_verification_link(&verification, &user).await?;
         if form.newsletter {
             SubscribeRegisteredUser { user_id: user.id }
-                .dispatch()
+                .dispatch_sync()
                 .await?;
         }
         Ok(user)

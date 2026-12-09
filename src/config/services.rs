@@ -141,6 +141,6 @@ pub fn configure(config: &mut Config, env: &Env) {
     if env.get::<String>("SUSPICIOUS_LOGIN_GEOLOCATION").is_none() {
         monitoring.geolocation = spatie_suspicious_login::drivers::Geolocation::disabled();
     }
-    monitoring.queue_connection = Some("database".into());
+    monitoring.queue_connection = Some("sync".into());
     config.set(monitoring);
 }

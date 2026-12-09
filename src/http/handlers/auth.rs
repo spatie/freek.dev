@@ -1,7 +1,8 @@
-use laravel::auth::{self, Auth, EmailVerification};
+use laravel::auth::{self, Auth, EmailVerification, MustVerifyEmail, VerificationEmail};
 use laravel::container::Inject;
 use laravel::cookie::Cookie;
 use laravel::hash::Password;
+use laravel::mail;
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, Validate, ValidatesRequest};
 use laravel::view::View;
@@ -65,8 +66,23 @@ pub async fn resend_verification(
     user: laravel::auth::Authenticated<User>,
     verification: EmailVerification<User>,
 ) -> laravel::Result<Redirect> {
-    verification.send_link(&user).await?;
+    send_verification_link(&verification, &user).await?;
     Ok(Redirect::to("/email/verify").with("status", "Verification email sent!"))
+}
+
+pub(super) async fn send_verification_link(
+    verification: &EmailVerification<User>,
+    user: &User,
+) -> laravel::Result<()> {
+    if user.has_verified_email() {
+        return Ok(());
+    }
+    mail::to(user)
+        .send(VerificationEmail {
+            url: verification.url(user)?,
+        })
+        .await?;
+    Ok(())
 }
 
 #[auth::page(verify_email)]

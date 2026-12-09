@@ -1826,16 +1826,15 @@ async fn copy_mode_forces_named_mail_to_log_and_registers_no_native_schedule() {
 }
 
 #[tokio::test]
-async fn password_reset_mail_uses_configured_mailcoach_and_worker_failure_policy() {
+async fn password_reset_mail_uses_configured_mailcoach_and_rolls_back_on_delivery_failure() {
     use laravel::db::{self, values};
 
     for status in [200_u16, 403, 503] {
         let server = MockServer::start().await;
-        let expected_attempts = if status == 503 { 3 } else { 1 };
         Mock::given(method("POST"))
             .and(path("/api/transactional-mails/send"))
             .respond_with(ResponseTemplate::new(status).set_body_string("Fixture mail response"))
-            .expect(expected_attempts)
+            .expect(1)
             .mount(&server)
             .await;
         let app = app::testing::configure()
@@ -1866,32 +1865,28 @@ async fn password_reset_mail_uses_configured_mailcoach_and_worker_failure_policy
         })
         .await
         .unwrap();
-        app.post("/password/email")
+        let response = app
+            .post("/password/email")
             .form(json!({"email":"reader@example.test"}))
-            .await
-            .assert_redirect_to("/password/reset");
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "request handler must queue rather than send"
-        );
-        for attempt in 1..=expected_attempts {
-            app.command("queue:work database --stop-when-empty --max-jobs=1 --max-time=10")
-                .await
-                .assert_successful();
-            app.scope(async || {
-                let retrying = status == 503 && attempt < expected_attempts;
-                assert_eq!(db::table("rust_jobs").count().await?, u64::from(retrying));
-                assert_eq!(db::table("rust_failed_jobs").count().await?, u64::from(status != 200 && !retrying));
-                if retrying {
-                    db::table("rust_jobs").update(values! {
-                        available_at: laravel::now().timestamp().checked_sub(std::time::Duration::from_secs(1))?,
-                    }).await?;
-                }
-                Ok::<_, laravel::Error>(())
-            }).await.unwrap();
+            .await;
+        if status == 200 {
+            response.assert_redirect_to("/password/reset");
+        } else {
+            response.assert_status(500);
         }
+        app.scope(async || {
+            assert_eq!(
+                db::table("password_reset_tokens").count().await?,
+                u64::from(status == 200),
+                "failed delivery must not leave a token that throttles the next request"
+            );
+            assert_eq!(db::table("rust_jobs").count().await?, 0);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
         let requests = server.received_requests().await.unwrap();
-        assert_eq!(requests.len(), expected_attempts as usize);
+        assert_eq!(requests.len(), 1);
         for request in requests {
             assert_eq!(
                 request.headers["authorization"],
