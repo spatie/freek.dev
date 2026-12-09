@@ -2195,6 +2195,7 @@ async fn password_reset_uses_single_use_database_tokens_and_invalidates_old_sess
             .filter(app::models::User::id.eq(1))
             .update()
             .admin(true)
+            .email("reader+reset@example.test")
             .await
     })
     .await
@@ -2206,11 +2207,11 @@ async fn password_reset_uses_single_use_database_tokens_and_invalidates_old_sess
     let login = app
         .post("/login")
         .form(serde_json::json!({
-            "email":"reader@example.test", "password":"fixture-password", "remember": true,
+            "email":"reader+reset@example.test", "password":"fixture-password", "remember": true,
         }))
         .await;
     login.assert_authenticated();
-    let request = serde_json::json!({"email":"reader@example.test"});
+    let request = serde_json::json!({"email":"reader+reset@example.test"});
     for _ in 0..2 {
         app.post("/password/email")
             .form(&request)
@@ -2228,9 +2229,15 @@ async fn password_reset_uses_single_use_database_tokens_and_invalidates_old_sess
         "resends are throttled without revealing unknown accounts"
     );
     let message: serde_json::Value = messages[0].body_json().unwrap();
-    assert_eq!(message["to"], "reader@example.test");
+    assert_eq!(message["to"], "reader+reset@example.test");
     assert_eq!(message["subject"], "Reset Password Notification");
-    let document = scraper::Html::parse_document(message["html"].as_str().unwrap());
+    // Mailcoach's Twig renderer rawurldecodes HTML before sending it.
+    let delivered_html = message["html"]
+        .as_str()
+        .unwrap()
+        .replace("%2B", "+")
+        .replace("%40", "@");
+    let document = scraper::Html::parse_document(&delivered_html);
     let selector = scraper::Selector::parse("a").unwrap();
     let url = url::Url::parse(
         document
@@ -2243,11 +2250,18 @@ async fn password_reset_uses_single_use_database_tokens_and_invalidates_old_sess
     )
     .unwrap();
     let token = url.path_segments().unwrap().next_back().unwrap();
-    app.get(url.as_str())
-        .await
-        .assert_ok()
-        .assert_see("Confirm password");
-    let mut reset = serde_json::json!({"email":"reader@example.test", "token":token,
+    let form = app.get(url.as_str()).await;
+    form.assert_ok().assert_see("Confirm password");
+    let document = scraper::Html::parse_document(&form.text());
+    let email = document
+        .select(&scraper::Selector::parse("input[name=email]").unwrap())
+        .next()
+        .unwrap()
+        .value()
+        .attr("value")
+        .unwrap();
+    assert_eq!(email, "reader+reset@example.test");
+    let mut reset = serde_json::json!({"email":email, "token":token,
         "password":"changed-password", "password_confirmation":"different-password"});
     app.post("/password/reset")
         .header("accept", "application/json")
@@ -2277,7 +2291,7 @@ async fn password_reset_uses_single_use_database_tokens_and_invalidates_old_sess
         .assert_status(422);
     app.scope(async || {
         db::table("password_reset_tokens")
-            .filter(col("email").eq("reader@example.test"))
+            .filter(col("email").eq("reader+reset@example.test"))
             .update(values! {
                 created_at: laravel::time::Timestamp::now(),
             })
@@ -2314,18 +2328,22 @@ async fn password_reset_uses_single_use_database_tokens_and_invalidates_old_sess
         .assert_status(302)
         .assert_guest();
     app.post("/login")
-        .form(serde_json::json!({"email":"reader@example.test","password":"fixture-password"}))
+        .form(
+            serde_json::json!({"email":"reader+reset@example.test","password":"fixture-password"}),
+        )
         .await
         .assert_guest();
     app.post("/login")
-        .form(serde_json::json!({"email":"reader@example.test","password":"changed-password"}))
+        .form(
+            serde_json::json!({"email":"reader+reset@example.test","password":"changed-password"}),
+        )
         .await
         .assert_authenticated();
     let messages = server.received_requests().await.unwrap();
     assert_eq!(messages.len(), 3);
     for request in &messages[1..] {
         let warning: serde_json::Value = request.body_json().unwrap();
-        assert_eq!(warning["to"], "reader@example.test");
+        assert_eq!(warning["to"], "reader+reset@example.test");
         assert!(
             warning["subject"]
                 .as_str()
