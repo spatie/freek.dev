@@ -62,7 +62,7 @@ pub async fn send_link(Valid(form): Valid<Email>) -> laravel::Result<Redirect> {
                 )
                 .await?;
             mail::to(&user)
-                .queue(
+                .send(
                     Message::new()
                         .subject("Reset Password Notification")
                         .html(view(

@@ -508,7 +508,7 @@ async fn original_mysql_schema_supports_http_routes_and_php_brussels_dates() {
         .await
         .assert_status(302);
     app.scope(async || {
-        assert_eq!(laravel::db::table("rust_jobs").count().await?, 1);
+        assert_eq!(laravel::db::table("rust_jobs").count().await?, 0);
         Ok::<_, laravel::Error>(())
     })
     .await

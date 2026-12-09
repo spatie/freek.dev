@@ -127,7 +127,7 @@ pub async fn submit(
             laravel::url::temporary_signed_route(approve_and_create_post, 1.months(), link.id)?;
         let reject = laravel::url::temporary_signed_route(reject, 1.months(), link.id)?;
         mail::to("freek@spatie.be")
-            .queue(Message::new().subject("A link was submitted").html(view(
+            .send(Message::new().subject("A link was submitted").html(view(
                 "blog::mail-link-submitted",
                 data! { link, description, email => user.email, existing, existing_url, existing_date, approve, approve_and_create_post, reject },
             )))
@@ -196,7 +196,7 @@ async fn approve_record(link: &Link) -> laravel::Result<()> {
         .status("approved")
         .publish_date(laravel::now().timestamp())
         .await?;
-    mail::to(user.email).queue(Message::new().subject("Your link was approved")
+    mail::to(user.email).send(Message::new().subject("Your link was approved")
         .html(view("blog::mail-link-approved", data! { link, community => format!("{}/community", laravel::config().app.url.trim_end_matches('/')) }))).await?;
     laravel::db::after_commit(async || crate::services::publication::invalidate().await).await?;
     Ok(())
