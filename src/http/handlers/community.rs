@@ -88,8 +88,7 @@ pub struct Submission {
     title: String,
     #[validate(required, url, unique("links"))]
     url: String,
-    #[serde(default)]
-    text: String,
+    text: Option<String>,
 }
 
 pub async fn submit(
@@ -109,7 +108,7 @@ pub async fn submit(
             slug: form.title.slug(),
             title: form.title,
             url: form.url,
-            text: form.text,
+            text: form.text.unwrap_or_default(),
             status: "pending",
         })
         .await?;
