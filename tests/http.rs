@@ -2776,7 +2776,12 @@ async fn community_submission_validates_fields_and_accepts_optional_description(
     .unwrap();
     app.post("/community/link/create")
         .acting_as(&user)
-        .form(serde_json::json!({"title":"a".repeat(255), "url":"https://example.test/article"}))
+        .from("/community/link/create")
+        .form(serde_json::json!({
+            "title": "a".repeat(255),
+            "url": "https://example.test/article",
+            "text": "",
+        }))
         .await
         .assert_status(302)
         .assert_header("location", "/community/thanks");
