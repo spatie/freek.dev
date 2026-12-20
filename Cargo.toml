@@ -64,3 +64,4 @@ opt-level = 1
 [profile.release]
 opt-level = 1
 debug = "limited"
+strip = "debuginfo"
