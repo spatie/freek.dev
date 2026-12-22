@@ -142,6 +142,9 @@ pub async fn thanks() -> View {
 }
 
 pub async fn approve(Params(id): Params<i64>) -> laravel::Result<View> {
+    if !Link::query().filter(Link::id.eq(id)).exists().await? {
+        return Ok(missing_submission());
+    }
     let changed = approve_link(id).await?;
     Ok(view(
         "blog::notice",
@@ -150,6 +153,9 @@ pub async fn approve(Params(id): Params<i64>) -> laravel::Result<View> {
 }
 
 pub async fn reject(Params(id): Params<i64>) -> laravel::Result<View> {
+    if !Link::query().filter(Link::id.eq(id)).exists().await? {
+        return Ok(missing_submission());
+    }
     reject_link(id).await?;
     Ok(view(
         "blog::notice",
@@ -158,6 +164,9 @@ pub async fn reject(Params(id): Params<i64>) -> laravel::Result<View> {
 }
 
 pub async fn approve_and_create_post(Params(id): Params<i64>) -> laravel::Result<View> {
+    if !Link::query().filter(Link::id.eq(id)).exists().await? {
+        return Ok(missing_submission());
+    }
     let date = approve_link_and_create_post(id).await?;
     Ok(view(
         "blog::notice",
@@ -167,6 +176,13 @@ pub async fn approve_and_create_post(Params(id): Params<i64>) -> laravel::Result
                 .unwrap_or_else(|| "You can view approved links on the community page.".into()),
         },
     ))
+}
+
+fn missing_submission() -> View {
+    view(
+        "blog::notice",
+        data! { title => "This submission no longer exists", text => "No changes were made." },
+    )
 }
 
 pub async fn approve_link(id: i64) -> laravel::Result<bool> {

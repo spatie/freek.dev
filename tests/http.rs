@@ -2866,6 +2866,48 @@ async fn community_moderation_links_require_untampered_unexpired_signatures() {
 }
 
 #[tokio::test]
+async fn community_moderation_shows_a_notice_when_an_emailed_submission_no_longer_exists() {
+    use app::models::{Link, User};
+    let app = app().await;
+    let mail = app.scope(async || laravel::mail::fake()).await;
+    let mut user = app
+        .scope(async || User::query().find(1).await)
+        .await
+        .unwrap()
+        .unwrap();
+    user.email_verified_at = Some(laravel::time::Timestamp::now());
+    app.post("/community/link/create")
+        .acting_as(&user)
+        .form(serde_json::json!({"title":"A removed submission", "url":"https://example.test/removed"}))
+        .await
+        .assert_redirect_to("/community/thanks");
+    app.scope(async || Link::query().delete().await)
+        .await
+        .unwrap();
+
+    let messages = mail.sent::<laravel::mail::Message>();
+    for action in ["approve", "approve-and-create-post", "reject"] {
+        let signed = moderation_url(messages[0].html().unwrap(), action);
+        app.get(format!("{signed}&unexpected=1"))
+            .await
+            .assert_status(403);
+        app.get(signed)
+            .await
+            .assert_ok()
+            .assert_see("This submission no longer exists")
+            .assert_see("No changes were made.");
+    }
+    app.scope(async || {
+        assert_eq!(Link::query().count().await?, 0);
+        assert_eq!(Post::query().count().await?, 4);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    assert_eq!(mail.sent::<laravel::mail::Message>().len(), 1);
+}
+
+#[tokio::test]
 async fn community_approve_and_create_post_schedules_drafts_once_on_free_brussels_weekdays() {
     use app::models::{Link, User};
     let app = app().await;
