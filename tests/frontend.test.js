@@ -44,23 +44,32 @@ test('read-only search navigates to an encoded same-origin GET URL', () => {
   }
 });
 
-test('cached public edit links are revealed only by the admin hint cookie', () => {
-  for (const [cookie, hidden] of [
-    ['', true],
-    ['not_admin=1; administrator=1', true],
-    ['theme=dark; admin=encrypted-hint', false],
+test('only the admin hint cookie adds edit links to cached posts', () => {
+  for (const [cookie, expected] of [
+    ['', []],
+    ['not_admin=1; administrator=1', []],
+    ['theme=dark; admin=encrypted-hint', ['/admin/posts/3271/edit', '/admin/posts/42/edit']],
   ]) {
-    const links = [{ hidden: true }, { hidden: true }];
+    const links = [];
+    const placeholders = ['3271', '42'].map(editPost => ({
+      dataset: { editPost },
+      hidden: true,
+      append(link) { links.push(link); },
+    }));
     runInNewContext(script, {
       document: {
         cookie,
         body: { hasAttribute: () => false, classList: { contains: () => false } },
+        createElement: tag => ({ tag }),
         querySelector: () => null,
-        querySelectorAll: selector => selector === '[data-admin-only]' ? links : [],
+        querySelectorAll: selector => selector === '[data-edit-post]' ? placeholders : [],
       },
       window: { addEventListener() {} },
     });
-    assert.deepEqual(links.map(link => link.hidden), [hidden, hidden]);
+    assert.equal(placeholders.filter(element => !element.hidden).length, expected.length);
+    assert.deepEqual(links, expected.map(href => ({
+      tag: 'a', href, textContent: 'Edit', target: '_blank', rel: 'noopener noreferrer',
+    })));
   }
 });
 

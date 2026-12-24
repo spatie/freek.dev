@@ -40,7 +40,15 @@ if (testimonialAvatar) {
 }
 
 if (document.cookie.split(';').some(cookie => cookie.trim().startsWith('admin='))) {
-  document.querySelectorAll('[data-admin-only]').forEach(element => { element.hidden = false; });
+  for (const placeholder of document.querySelectorAll('[data-edit-post]')) {
+    const link = document.createElement('a');
+    link.href = `/admin/posts/${placeholder.dataset.editPost}/edit`;
+    link.textContent = 'Edit';
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    placeholder.append(link);
+    placeholder.hidden = false;
+  }
 }
 
 for (const frame of document.querySelectorAll('[data-newsletter-content]')) {
