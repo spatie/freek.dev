@@ -680,25 +680,21 @@ async fn admin_edit_hint_is_readable_by_javascript_but_never_authorizes_requests
     assert!(!cookie.contains("HttpOnly"));
     assert!(cookie.contains("Secure"));
     assert!(cookie.contains("Max-Age="));
-    let article = app.get("/1-article-1").await;
-    article
-        .assert_ok()
-        .assert_see("/admin/posts/1/edit")
-        .assert_dont_see("Fixture Reader")
-        .assert_dont_see("name=\"_token\"");
-    let document = scraper::Html::parse_document(&article.text());
-    assert_eq!(
-        document
-            .select(
-                &scraper::Selector::parse(
-                    "[data-admin-only][hidden] a[href='/admin/posts/1/edit']"
-                )
-                .unwrap()
-            )
-            .count(),
-        1,
-        "the cached edit shortcut must start hidden"
-    );
+    for path in [
+        "/",
+        "/originals",
+        "/topics/php",
+        "/tags/php",
+        "/1-article-1",
+    ] {
+        app.get(path)
+            .await
+            .assert_ok()
+            .assert_see_html("data-edit-post=\"1\"")
+            .assert_dont_see_html("/admin/posts/")
+            .assert_dont_see("Fixture Reader")
+            .assert_dont_see("name=\"_token\"");
+    }
     app.get("/1-article-1?authenticated-first=1")
         .with_cookies_from(&login)
         .await
